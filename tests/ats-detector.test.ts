@@ -25,7 +25,6 @@ describe('classify', () => {
 
   it('returns null for malformed input', () => {
     expect(classify('not a url')).toBeNull();
-    // @ts-expect-error testing runtime safety
     expect(classify(undefined)).toBeNull();
   });
 });

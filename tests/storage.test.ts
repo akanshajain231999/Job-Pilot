@@ -6,8 +6,7 @@ const mem = new Map<string, unknown>();
 
 beforeEach(() => {
   mem.clear();
-  // @ts-expect-error injecting global
-  globalThis.chrome = {
+  (globalThis as { chrome: unknown }).chrome = {
     storage: {
       local: {
         get: vi.fn((keys: string | string[]) => {
