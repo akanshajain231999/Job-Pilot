@@ -45,10 +45,10 @@ function render(): void {
   const root = document.getElementById('view')!;
   root.innerHTML = '';
   switch (state.view) {
-    case 'onboarding':       return renderOnboarding(root);
-    case 'main':             return renderMain(root);
-    case 'application-data': return renderApplicationData(root);
-    case 'settings':         return renderSettings(root);
+    case 'onboarding':       renderOnboarding(root); return;
+    case 'main':             renderMain(root); return;
+    case 'application-data': void renderApplicationData(root); return;
+    case 'settings':         void renderSettings(root); return;
   }
 }
 
