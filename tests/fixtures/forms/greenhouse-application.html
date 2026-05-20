@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html><head><title>Apply</title></head>
+<body>
+<form id="application_form" action="/jobs/12345/apply">
+  <label for="first_name">First Name *</label>
+  <input id="first_name" name="job_application[first_name]" required />
+
+  <label for="last_name">Last Name *</label>
+  <input id="last_name" name="job_application[last_name]" required />
+
+  <label for="email">Email *</label>
+  <input id="email" type="email" name="job_application[email]" required />
+
+  <label for="phone">Phone</label>
+  <input id="phone" type="tel" name="job_application[phone]" />
+
+  <label for="resume">Resume *</label>
+  <input id="resume" type="file" name="job_application[resume]" required />
+
+  <label for="cover_letter_text">Cover letter</label>
+  <textarea id="cover_letter_text" name="job_application[cover_letter_text]"></textarea>
+
+  <label for="custom_42">Why do you want to work here? *</label>
+  <textarea id="custom_42" name="job_application[answers_attributes][0][text_value]" required></textarea>
+
+  <label for="linkedin">LinkedIn URL</label>
+  <input id="linkedin" name="job_application[urls_attributes][0][value]" />
+
+  <label for="gender">Gender</label>
+  <select id="gender" name="candidate_demographic[gender]">
+    <option value="">Select</option>
+    <option value="Male">Male</option>
+    <option value="Female">Female</option>
+    <option value="Decline to self-identify">Decline to self-identify</option>
+  </select>
+</form>
+</body></html>
