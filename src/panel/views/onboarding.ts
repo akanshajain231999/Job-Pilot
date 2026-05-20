@@ -1,5 +1,24 @@
 import { send, navigate } from '../app';
 import type { Profile } from '../../shared/types';
+import * as pdfjsLib from 'pdfjs-dist';
+
+pdfjsLib.GlobalWorkerOptions.workerSrc = chrome.runtime.getURL('panel/pdf.worker.min.mjs');
+
+async function extractTextFromFile(file: File): Promise<string> {
+  if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
+    const buf = await file.arrayBuffer();
+    const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+    const pages: string[] = [];
+    for (let i = 1; i <= pdf.numPages; i++) {
+      const page = await pdf.getPage(i);
+      const content = await page.getTextContent();
+      const text = content.items.map(it => ('str' in it ? it.str : '')).join(' ');
+      pages.push(text);
+    }
+    return pages.join('\n\n');
+  }
+  return await file.text();
+}
 
 type Step = 1 | 2 | 3;
 const state = { step: 1 as Step, draft: blank() };
@@ -21,16 +40,35 @@ export function renderOnboarding(root: HTMLElement): void {
 
 function renderStep1(root: HTMLElement): void {
   root.insertAdjacentHTML('beforeend', `
-    <h2>Step 1 of 3 — Paste your resume</h2>
-    <p>Plain text or markdown. We'll use this as the base for every tailored resume.</p>
+    <h2>Step 1 of 3 — Your resume</h2>
+    <p>Attach a file (PDF / .txt / .md) or paste below. The text fills the editor — you can clean it up before saving.</p>
+    <label style="display:flex; align-items:center; gap:8px; margin-bottom:8px">
+      <input type="file" id="resumeFile" accept=".pdf,.txt,.md,application/pdf,text/plain,text/markdown" />
+      <span id="fileStatus" style="color:#555"></span>
+    </label>
     <textarea id="resume" rows="14" placeholder="# Jane Doe&#10;- Did X at Y..."></textarea>
     <div style="margin-top:8px"><button class="primary" id="next">Next</button></div>
   `);
   const ta = root.querySelector<HTMLTextAreaElement>('#resume')!;
+  const status = root.querySelector<HTMLSpanElement>('#fileStatus')!;
   ta.value = state.draft.resumeMarkdown;
+
+  root.querySelector<HTMLInputElement>('#resumeFile')!.onchange = async (e) => {
+    const file = (e.target as HTMLInputElement).files?.[0];
+    if (!file) return;
+    status.textContent = `Reading ${file.name}…`;
+    try {
+      const text = await extractTextFromFile(file);
+      ta.value = text.trim();
+      status.textContent = `Loaded ${file.name} (${text.length} chars). Edit below if needed.`;
+    } catch (err) {
+      status.textContent = `Could not read file: ${String(err)}`;
+    }
+  };
+
   root.querySelector<HTMLButtonElement>('#next')!.onclick = () => {
     state.draft.resumeMarkdown = ta.value.trim();
-    if (state.draft.resumeMarkdown.length < 20) { alert('Paste at least a paragraph of resume content.'); return; }
+    if (state.draft.resumeMarkdown.length < 20) { alert('Attach a resume file or paste at least a paragraph.'); return; }
     state.step = 2; renderOnboarding(root);
   };
 }

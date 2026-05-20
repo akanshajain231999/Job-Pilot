@@ -27,6 +27,7 @@ await cp('manifest.json', 'dist/manifest.json');
 await cp('src/panel/index.html', 'dist/panel/index.html');
 await cp('src/panel/styles.css', 'dist/panel/styles.css');
 await cp('icons', 'dist/icons', { recursive: true });
+await cp('node_modules/pdfjs-dist/build/pdf.worker.min.mjs', 'dist/panel/pdf.worker.min.mjs');
 
 if (watch) {
   await ctx.watch();
