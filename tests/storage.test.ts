@@ -31,7 +31,7 @@ describe('storage', () => {
   });
 
   it('setProfile then getProfile returns the saved profile', async () => {
-    const p = { resumeMarkdown: 'x', preferences: { targetRoles: [], locations: [], minSalary: null, mustHaves: [], dealbreakers: [] }, contact: { name: 'a', email: 'b', phone: null, links: [] } } satisfies Profile;
+    const p = { resumeMarkdown: 'x', personalWebsiteUrl: null, preferences: { targetRoles: [], locations: [], minSalary: null, mustHaves: [], dealbreakers: [] }, contact: { name: 'a', email: 'b', phone: null, links: [] } } satisfies Profile;
     await storage.setProfile(p);
     expect(await storage.getProfile()).toEqual(p);
   });

@@ -4,7 +4,8 @@ import { callClaude } from './anthropic-client';
 import { tailorResumePrompt, coverLetterPrompt } from '../shared/prompts';
 import { classify } from './ats-detector';
 import { scrapeActiveTab } from './scrape-coordinator';
-import { fillActiveTab, probeForGreenhouseForm } from './fill-coordinator';
+import { stageFill, fillActiveTab, probeForGreenhouseForm } from './fill-coordinator';
+import { fetchWebsiteContent } from './website-fetcher';
 
 const MODEL = 'claude-sonnet-4-6';
 
@@ -73,7 +74,49 @@ async function handle(msg: Message): Promise<unknown> {
       const hasForm = await probeForGreenhouseForm(tab.id);
       return { hasForm };
     }
-    case 'fill':                 return fillActiveTab(msg.valueMap);
+    case 'stageFill': {
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      if (!tab?.id) return { error: 'no_active_tab' };
+      const [profile, appData, apiKey, jdCache, artifacts] = await Promise.all([
+        storage.getProfile(),
+        storage.getApplicationData(),
+        storage.getApiKey(),
+        chrome.storage.session.get('lastJd'),
+        storage.listArtifacts(),
+      ]);
+      if (!profile || !appData || !apiKey) return { error: 'missing_prerequisites' };
+      const jd = jdCache.lastJd as JobPosting | undefined;
+      if (!jd) return { error: 'no_jd_cached' };
+      const tailored = artifacts.filter(a => a.kind === 'tailored-resume' && a.jobUrl === jd.url).pop();
+      const cover = artifacts.filter(a => a.kind === 'cover-letter' && a.jobUrl === jd.url).pop();
+      let hasWebsitePermission = false;
+      if (profile.personalWebsiteUrl) {
+        try {
+          hasWebsitePermission = await chrome.permissions.contains({
+            origins: [originGlob(profile.personalWebsiteUrl)],
+          });
+        } catch { hasWebsitePermission = false; }
+      }
+      const staged = await stageFill({
+        tabId: tab.id, profile, appData, jd,
+        tailoredResumeMarkdown: tailored?.markdown ?? null,
+        coverLetterMd: cover?.markdown ?? null,
+        apiKey,
+        model: MODEL,
+        hasWebsitePermission,
+      });
+      return staged;
+    }
+    case 'fill': {
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      if (!tab?.id) return null;
+      return fillActiveTab({
+        tabId: tab.id,
+        canonical: msg.canonical,
+        byFieldId: msg.byFieldId,
+        acknowledgedSkips: msg.acknowledgedSkips,
+      });
+    }
     case 'listArtifacts':        return storage.listArtifacts();
     case 'deleteArtifact':       await storage.deleteArtifact(msg.id); return null;
   }
@@ -87,7 +130,8 @@ async function runTailor(jobUrl: string): Promise<{ artifactId: string } | null>
   ]);
   const jd = jdCache.lastJd as JobPosting | undefined;
   if (!profile || !apiKey || !jd) return null;
-  const md = await callClaude({ apiKey, model: MODEL, prompt: tailorResumePrompt(profile, jd) });
+  const websiteText = await maybeFetchWebsite(profile.personalWebsiteUrl);
+  const md = await callClaude({ apiKey, model: MODEL, prompt: tailorResumePrompt(profile, jd, websiteText) });
   const artifactId = crypto.randomUUID();
   await storage.saveArtifact({ kind: 'tailored-resume', jobUrl, markdown: md, createdAt: new Date().toISOString(), id: artifactId });
   pushChunked('tailorChunk', md);
@@ -105,7 +149,8 @@ async function runCoverLetter(jobUrl: string): Promise<{ artifactId: string } | 
   const jd = jdCache.lastJd as JobPosting | undefined;
   if (!profile || !apiKey || !jd) return null;
   const tailored = artifacts.filter(a => a.kind === 'tailored-resume' && a.jobUrl === jobUrl).pop();
-  const md = await callClaude({ apiKey, model: MODEL, prompt: coverLetterPrompt(profile, tailored?.markdown ?? null, jd) });
+  const websiteText = await maybeFetchWebsite(profile.personalWebsiteUrl);
+  const md = await callClaude({ apiKey, model: MODEL, prompt: coverLetterPrompt(profile, tailored?.markdown ?? null, jd, websiteText) });
   const artifactId = crypto.randomUUID();
   await storage.saveArtifact({ kind: 'cover-letter', jobUrl, markdown: md, createdAt: new Date().toISOString(), id: artifactId });
   pushChunked('coverLetterChunk', md);
@@ -123,9 +168,30 @@ function pushChunked(type: 'tailorChunk' | 'coverLetterChunk', text: string): vo
 function blankProfile() {
   return {
     resumeMarkdown: '',
+    personalWebsiteUrl: null,
     preferences: { targetRoles: [], locations: [], minSalary: null, mustHaves: [], dealbreakers: [] },
     contact: { name: '', email: '', phone: null, links: [] },
   };
+}
+
+async function maybeFetchWebsite(url: string | null): Promise<string> {
+  if (!url) return '';
+  try {
+    const granted = await chrome.permissions.contains({ origins: [originGlob(url)] });
+    if (!granted) return '';
+    return await fetchWebsiteContent(url);
+  } catch {
+    return '';
+  }
+}
+
+function originGlob(url: string): string {
+  try {
+    const u = new URL(url);
+    return `${u.protocol}//${u.host}/*`;
+  } catch {
+    return '';
+  }
 }
 
 chrome.sidePanel?.setPanelBehavior?.({ openPanelOnActionClick: true }).catch(() => {});

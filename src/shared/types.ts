@@ -121,7 +121,8 @@ export type Message =
   | { type: 'writeCoverLetter'; jobUrl: string }
   | { type: 'classifyActiveTab' }
   | { type: 'preFillCheck' }
-  | { type: 'fill'; valueMap: ValueMap }
+  | { type: 'stageFill' }
+  | { type: 'fill'; canonical: ValueMap; byFieldId: Record<string, string>; acknowledgedSkips: string[] }
   | { type: 'listArtifacts' }
   | { type: 'deleteArtifact'; id: string };
 

@@ -4,6 +4,7 @@ import type { Profile, ApplicationData } from '../src/shared/types';
 
 const profile: Profile = {
   resumeMarkdown: '# Resume',
+  personalWebsiteUrl: null,
   preferences: { targetRoles: [], locations: [], minSalary: null, mustHaves: [], dealbreakers: [] },
   contact: {
     name: 'Sam Q. Public',
