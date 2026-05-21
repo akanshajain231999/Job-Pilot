@@ -44,3 +44,13 @@ export async function callClaude(args: CallClaudeArgs): Promise<string> {
   }
   throw lastErr ?? new Error('Anthropic: exhausted retries');
 }
+
+export async function callClaudeJson<T = unknown>(args: CallClaudeArgs): Promise<T | null> {
+  const text = await callClaude(args);
+  const stripped = text.trim().replace(/^```(?:json)?\s*/i, '').replace(/```$/, '').trim();
+  try {
+    return JSON.parse(stripped) as T;
+  } catch {
+    return null;
+  }
+}
