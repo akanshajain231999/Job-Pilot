@@ -1,11 +1,14 @@
 import type { ValueMap, FillReport, CanonicalField } from '../shared/types';
 
-// Self-contained: all helpers are nested so that chrome.scripting.executeScript
-// can serialize the function and run it correctly in the target page context.
-export function fillGreenhouse(map: ValueMap, doc: Document = document): FillReport {
-  type LabelMatcher = { field: CanonicalField; patterns: RegExp[] };
+export type FillGreenhouseArgs = {
+  canonical: ValueMap;
+  byFieldId: Record<string, string>;
+  acknowledgedSkips: string[];
+};
 
-  const MATCHERS: LabelMatcher[] = [
+export function fillGreenhouse(args: FillGreenhouseArgs, doc: Document = document): FillReport {
+  // Self-contained: all helpers nested so chrome.scripting.executeScript can serialize.
+  const MATCHERS: { field: CanonicalField; patterns: RegExp[] }[] = [
     { field: 'firstName',          patterns: [/first[\s_-]?name/i] },
     { field: 'lastName',           patterns: [/last[\s_-]?name|surname/i] },
     { field: 'preferredFirstName', patterns: [/preferred[\s_-]?(first[\s_-]?)?name/i] },
@@ -29,9 +32,7 @@ export function fillGreenhouse(map: ValueMap, doc: Document = document): FillRep
 
   function matchCanonical(text: string): CanonicalField | null {
     if (!text) return null;
-    for (const m of MATCHERS) {
-      if (m.patterns.some(p => p.test(text))) return m.field;
-    }
+    for (const m of MATCHERS) if (m.patterns.some(p => p.test(text))) return m.field;
     return null;
   }
 
@@ -42,19 +43,46 @@ export function fillGreenhouse(map: ValueMap, doc: Document = document): FillRep
     }
     const parentLabel = el.closest('label');
     if (parentLabel?.textContent) return parentLabel.textContent.trim();
+    const legend = el.closest('fieldset')?.querySelector('legend');
+    if (legend?.textContent) return legend.textContent.trim();
+    const ariaLabel = el.getAttribute('aria-label');
+    if (ariaLabel) return ariaLabel.trim();
     return '';
   }
 
-  function setValue(el: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement, value: string): boolean {
-    if (el.tagName === 'SELECT') {
-      const sel = el as HTMLSelectElement;
-      const opt = Array.from(sel.options).find(o => o.value === value || o.textContent?.trim() === value);
-      if (!opt) return false;
-      sel.value = opt.value;
-      return true;
-    }
+  function fieldIdOf(el: HTMLElement, index: number): string {
+    return el.id || (el as HTMLInputElement).name || `apr-field-${index}`;
+  }
+
+  function setText(el: HTMLInputElement | HTMLTextAreaElement, value: string): void {
     el.value = value;
+  }
+
+  function setSelect(el: HTMLSelectElement, value: string): boolean {
+    const opt = Array.from(el.options).find(
+      o => o.value === value
+        || o.textContent?.trim().toLowerCase() === value.toLowerCase()
+        || o.value.toLowerCase() === value.toLowerCase(),
+    );
+    if (!opt) return false;
+    el.value = opt.value;
     return true;
+  }
+
+  function setRadioGroup(name: string, value: string): boolean {
+    const radios = Array.from(doc.querySelectorAll<HTMLInputElement>(`input[type="radio"][name="${name}"]`));
+    for (const r of radios) {
+      const lbl = r.closest('label')?.textContent?.trim()
+        ?? doc.querySelector(`label[for="${r.id}"]`)?.textContent?.trim()
+        ?? r.value;
+      if ((lbl ?? '').toLowerCase() === value.toLowerCase() || r.value.toLowerCase() === value.toLowerCase()) {
+        r.checked = true;
+        r.dispatchEvent(new (doc.defaultView ?? window).Event('input', { bubbles: true }));
+        r.dispatchEvent(new (doc.defaultView ?? window).Event('change', { bubbles: true }));
+        return true;
+      }
+    }
+    return false;
   }
 
   function dispatchEvents(el: Element): void {
@@ -66,9 +94,12 @@ export function fillGreenhouse(map: ValueMap, doc: Document = document): FillRep
   function findApplicationForm(): Element | null {
     const legacy = doc.querySelector('#application_form, form[action*="apply"]');
     if (legacy) return legacy;
+    const modern = doc.querySelector('#application-form, .application--form');
+    if (modern) return modern.closest('form') ?? modern;
     const ghLegacyInput = doc.querySelector('input[name^="job_application["]');
     if (ghLegacyInput?.closest('form')) return ghLegacyInput.closest('form');
-    // New Greenhouse: pick the form containing a first-name or email input.
+    const firstNameInput = doc.querySelector('input[id="first_name"], input[autocomplete="given-name"]');
+    if (firstNameInput?.closest('form')) return firstNameInput.closest('form');
     for (const f of doc.querySelectorAll('form')) {
       const hasFirst = f.querySelector('input[name="first_name"], input[id="first_name"]');
       const hasEmail = f.querySelector('input[type="email"], input[name="email"], input[id="email"]');
@@ -78,49 +109,88 @@ export function fillGreenhouse(map: ValueMap, doc: Document = document): FillRep
   }
 
   const filled: FillReport['filled'] = [];
-  const skipped: FillReport['skipped'] = [];
-  const needsUserAttention: FillReport['needsUserAttention'] = [];
+  const failed: FillReport['failed'] = [];
+  const acknowledgedSkipped: FillReport['acknowledgedSkipped'] = [];
 
   const form = findApplicationForm();
-  if (!form) return { filled, skipped, needsUserAttention };
+  if (!form) return { filled, failed, acknowledgedSkipped };
 
-  const fields = form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>(
-    'input, textarea, select'
-  );
+  const handledRadioGroups = new Set<string>();
+  const fields = Array.from(form.querySelectorAll<HTMLElement>('input, textarea, select'));
 
-  for (const el of fields) {
+  fields.forEach((el, index) => {
     const tag = el.tagName;
     const type = (el as HTMLInputElement).type;
-    if (tag === 'INPUT' && type === 'hidden') continue;
-    if (tag === 'INPUT' && type === 'submit') continue;
-    if (tag === 'INPUT' && type === 'file') {
-      skipped.push({ field: 'resumeFile', reason: 'requires_upload' });
-      continue;
-    }
+    if (tag === 'INPUT' && (type === 'hidden' || type === 'submit' || type === 'button')) return;
 
+    const fieldId = fieldIdOf(el, index);
     const label = getLabelText(el);
-    const canonical = matchCanonical(label) ?? matchCanonical(el.name) ?? matchCanonical(el.id);
 
-    if (canonical && map[canonical] !== undefined) {
-      const value = map[canonical]!;
-      if (setValue(el, value)) {
-        dispatchEvents(el);
-        filled.push({ field: canonical, value });
-      } else {
-        skipped.push({ field: canonical, reason: 'unsupported_type' });
+    if (tag === 'INPUT' && type === 'file') {
+      if (args.acknowledgedSkips.includes(fieldId)) {
+        acknowledgedSkipped.push({ fieldId, label, reason: 'requires_upload' });
       }
-      continue;
+      return;
     }
 
-    if (canonical && map[canonical] === undefined) {
-      skipped.push({ field: canonical, reason: 'no_match' });
-      continue;
+    if (tag === 'INPUT' && type === 'radio') {
+      const name = (el as HTMLInputElement).name;
+      if (handledRadioGroups.has(name)) return;
+      handledRadioGroups.add(name);
+      const groupFieldId = name || fieldId;
+      const llmAns = args.byFieldId[groupFieldId];
+      if (llmAns !== undefined) {
+        if (setRadioGroup(name, llmAns)) {
+          filled.push({ fieldId: groupFieldId, label, value: llmAns, source: 'llm' });
+        } else {
+          failed.push({ fieldId: groupFieldId, label, reason: 'option_not_found' });
+        }
+      }
+      return;
     }
 
-    if (el.hasAttribute('required') || el.getAttribute('aria-required') === 'true') {
-      needsUserAttention.push({ field: el.id || el.name || '(unnamed)', label });
+    if (tag === 'INPUT' && type === 'checkbox') {
+      // Skip in v1.1; LLM-answerer marks these as unknown_type upstream.
+      return;
     }
-  }
 
-  return { filled, skipped, needsUserAttention };
+    // LLM-by-fieldId path takes priority (explicit override beats canonical inference).
+    const llmAns = args.byFieldId[fieldId];
+    if (llmAns !== undefined) {
+      if (tag === 'SELECT') {
+        if (setSelect(el as HTMLSelectElement, llmAns)) {
+          dispatchEvents(el);
+          filled.push({ fieldId, label, value: llmAns, source: 'llm' });
+        } else {
+          failed.push({ fieldId, label, reason: 'option_not_found' });
+        }
+      } else {
+        setText(el as HTMLInputElement | HTMLTextAreaElement, llmAns);
+        dispatchEvents(el);
+        filled.push({ fieldId, label, value: llmAns, source: 'llm' });
+      }
+      return;
+    }
+
+    // Canonical path second.
+    const canonical = matchCanonical(label) ?? matchCanonical((el as HTMLInputElement).name) ?? matchCanonical(el.id);
+    if (canonical && args.canonical[canonical] !== undefined) {
+      const value = args.canonical[canonical]!;
+      if (tag === 'SELECT') {
+        if (setSelect(el as HTMLSelectElement, value)) {
+          dispatchEvents(el);
+          filled.push({ fieldId, label, value, source: 'canonical' });
+        } else {
+          failed.push({ fieldId, label, reason: 'option_not_found' });
+        }
+      } else {
+        setText(el as HTMLInputElement | HTMLTextAreaElement, value);
+        dispatchEvents(el);
+        filled.push({ fieldId, label, value, source: 'canonical' });
+      }
+      return;
+    }
+  });
+
+  return { filled, failed, acknowledgedSkipped };
 }
