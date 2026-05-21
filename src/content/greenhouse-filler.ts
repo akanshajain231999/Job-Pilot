@@ -63,11 +63,25 @@ export function fillGreenhouse(map: ValueMap, doc: Document = document): FillRep
     el.dispatchEvent(new win.Event('change', { bubbles: true }));
   }
 
+  function findApplicationForm(): Element | null {
+    const legacy = doc.querySelector('#application_form, form[action*="apply"]');
+    if (legacy) return legacy;
+    const ghLegacyInput = doc.querySelector('input[name^="job_application["]');
+    if (ghLegacyInput?.closest('form')) return ghLegacyInput.closest('form');
+    // New Greenhouse: pick the form containing a first-name or email input.
+    for (const f of doc.querySelectorAll('form')) {
+      const hasFirst = f.querySelector('input[name="first_name"], input[id="first_name"]');
+      const hasEmail = f.querySelector('input[type="email"], input[name="email"], input[id="email"]');
+      if (hasFirst || hasEmail) return f;
+    }
+    return doc.querySelector('form');
+  }
+
   const filled: FillReport['filled'] = [];
   const skipped: FillReport['skipped'] = [];
   const needsUserAttention: FillReport['needsUserAttention'] = [];
 
-  const form = doc.querySelector('#application_form, form[action*="apply"]') ?? doc.querySelector('form');
+  const form = findApplicationForm();
   if (!form) return { filled, skipped, needsUserAttention };
 
   const fields = form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>(
