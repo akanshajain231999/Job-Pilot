@@ -56,3 +56,44 @@ describe('storage', () => {
     expect(all.map(x => x.id)).toEqual(['2']);
   });
 });
+
+describe('Profile.personalWebsiteUrl', () => {
+  beforeEach(() => {
+    const store: Record<string, unknown> = {};
+    // @ts-expect-error
+    global.chrome = {
+      storage: {
+        local: {
+          get: vi.fn(async (k: string) => ({ [k]: store[k] })),
+          set: vi.fn(async (obj: Record<string, unknown>) => { Object.assign(store, obj); }),
+        },
+      },
+    };
+  });
+
+  it('round-trips personalWebsiteUrl', async () => {
+    const { setProfile, getProfile } = await import('../src/background/storage');
+    await setProfile({
+      resumeMarkdown: '# r',
+      personalWebsiteUrl: 'https://example.com',
+      preferences: { targetRoles: [], locations: [], minSalary: null, mustHaves: [], dealbreakers: [] },
+      contact: { name: 'x', email: 'x@y.z', phone: null, links: [] },
+    });
+    const p = await getProfile();
+    expect(p?.personalWebsiteUrl).toBe('https://example.com');
+  });
+
+  it('reads existing profile without the field as null', async () => {
+    // @ts-expect-error
+    global.chrome.storage.local.get = vi.fn(async () => ({
+      profile: {
+        resumeMarkdown: '# r',
+        preferences: { targetRoles: [], locations: [], minSalary: null, mustHaves: [], dealbreakers: [] },
+        contact: { name: 'x', email: 'x@y.z', phone: null, links: [] },
+      },
+    }));
+    const { getProfile } = await import('../src/background/storage');
+    const p = await getProfile();
+    expect(p?.personalWebsiteUrl).toBeNull();
+  });
+});

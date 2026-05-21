@@ -9,7 +9,11 @@ async function set<T>(key: string, value: T): Promise<void> {
   await chrome.storage.local.set({ [key]: value });
 }
 
-export const getProfile = () => get<Profile>('profile');
+export async function getProfile(): Promise<Profile | null> {
+  const p = await get<Profile>('profile');
+  if (!p) return null;
+  return { ...p, personalWebsiteUrl: p.personalWebsiteUrl ?? null };
+}
 export const setProfile = (p: Profile) => set('profile', p);
 
 export const getApplicationData = () => get<ApplicationData>('applicationData');
