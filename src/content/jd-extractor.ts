@@ -7,12 +7,8 @@ export function extractJD(doc: Document = document): string {
   ];
   for (const el of candidates) {
     if (!el) continue;
-    const text = normalize(el.textContent ?? '');
+    const text = (el.textContent ?? '').replace(/\s+/g, ' ').trim();
     if (text.length >= 200) return text;
   }
   return '';
-}
-
-function normalize(s: string): string {
-  return s.replace(/\s+/g, ' ').trim();
 }
