@@ -1,5 +1,6 @@
 export type Profile = {
   resumeMarkdown: string;
+  personalWebsiteUrl: string | null;
   preferences: {
     targetRoles: string[];
     locations: string[];
@@ -54,10 +55,51 @@ export type CanonicalField =
 
 export type ValueMap = Partial<Record<CanonicalField, string>>;
 
+export type FormFieldSchema = {
+  fieldId: string;
+  label: string;
+  type:
+    | 'text' | 'email' | 'tel' | 'url' | 'number' | 'date'
+    | 'textarea'
+    | 'select' | 'radio' | 'checkbox'
+    | 'file' | 'unknown';
+  options?: string[];
+  required: boolean;
+};
+
+export type FormSchema = FormFieldSchema[];
+
+export type LlmAnswers = Record<string, {
+  answer: string;
+  confidence: 'high' | 'low';
+  reasoning?: string;
+}>;
+
+export type StagedFill = {
+  canonical: ValueMap;
+  llmRows: {
+    fieldId: string;
+    label: string;
+    answer: string;
+    confidence: 'high' | 'low';
+    type: FormFieldSchema['type'];
+    options?: string[];
+  }[];
+  unfillable: {
+    fieldId: string;
+    label: string;
+    reason: 'requires_upload' | 'captcha' | 'signature' | 'unknown_type';
+  }[];
+  // 'ok' = fetched + extracted; 'skipped' = URL null or origin permission missing;
+  // 'failed' = fetch errored (network/CORS/4xx/5xx/timeout).
+  websiteFetchStatus: 'ok' | 'skipped' | 'failed';
+  llmStatus: 'ok' | 'failed';
+};
+
 export type FillReport = {
-  filled: { field: CanonicalField; value: string }[];
-  skipped: { field: CanonicalField | string; reason: 'no_match' | 'unsupported_type' | 'requires_upload' }[];
-  needsUserAttention: { field: string; label: string }[];
+  filled: { fieldId: string; label: string; value: string; source: 'canonical' | 'llm' }[];
+  failed: { fieldId: string; label: string; reason: 'unsupported_type' | 'option_not_found' }[];
+  acknowledgedSkipped: { fieldId: string; label: string; reason: string }[];
 };
 
 export type Artifact =
