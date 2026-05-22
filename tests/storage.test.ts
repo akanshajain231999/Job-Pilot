@@ -60,10 +60,10 @@ describe('storage', () => {
 describe('Profile.personalWebsiteUrl', () => {
   beforeEach(() => {
     const store: Record<string, unknown> = {};
-    // @ts-expect-error
     global.chrome = {
       storage: {
         local: {
+          // @ts-expect-error - Mock signature doesn't match all overloads
           get: vi.fn(async (k: string) => ({ [k]: store[k] })),
           set: vi.fn(async (obj: Record<string, unknown>) => { Object.assign(store, obj); }),
         },
@@ -84,14 +84,13 @@ describe('Profile.personalWebsiteUrl', () => {
   });
 
   it('reads existing profile without the field as null', async () => {
-    // @ts-expect-error
     global.chrome.storage.local.get = vi.fn(async () => ({
       profile: {
         resumeMarkdown: '# r',
         preferences: { targetRoles: [], locations: [], minSalary: null, mustHaves: [], dealbreakers: [] },
         contact: { name: 'x', email: 'x@y.z', phone: null, links: [] },
       },
-    }));
+    })) as any;
     const { getProfile } = await import('../src/background/storage');
     const p = await getProfile();
     expect(p?.personalWebsiteUrl).toBeNull();

@@ -51,7 +51,6 @@ describe('callClaude', () => {
 
 describe('callClaudeJson', () => {
   it('parses a JSON response', async () => {
-    // @ts-expect-error
     global.fetch = vi.fn().mockResolvedValue({
       ok: true,
       json: async () => ({ content: [{ type: 'text', text: '{"a": 1}' }] }),
@@ -61,7 +60,6 @@ describe('callClaudeJson', () => {
   });
 
   it('strips markdown code fences before parsing', async () => {
-    // @ts-expect-error
     global.fetch = vi.fn().mockResolvedValue({
       ok: true,
       json: async () => ({ content: [{ type: 'text', text: '```json\n{"a": 2}\n```' }] }),
@@ -71,7 +69,6 @@ describe('callClaudeJson', () => {
   });
 
   it('returns null on unparseable response', async () => {
-    // @ts-expect-error
     global.fetch = vi.fn().mockResolvedValue({
       ok: true,
       json: async () => ({ content: [{ type: 'text', text: 'not json at all' }] }),

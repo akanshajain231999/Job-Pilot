@@ -21,7 +21,6 @@ const jd: JobPosting = { url: 'u', title: 't', jdText: 'jd', scrapedAt: '' };
 const FETCH = vi.fn();
 beforeEach(() => {
   FETCH.mockReset();
-  // @ts-expect-error
   global.fetch = FETCH;
 });
 

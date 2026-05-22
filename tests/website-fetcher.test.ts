@@ -4,7 +4,6 @@ import { fetchWebsiteContent } from '../src/background/website-fetcher';
 const FETCH = vi.fn();
 beforeEach(() => {
   FETCH.mockReset();
-  // @ts-expect-error override global fetch
   global.fetch = FETCH;
 });
 
