@@ -1,6 +1,5 @@
 import { send, bus, getState, navigate } from '../app';
-import { buildValueMap } from '../../shared/field-mapping';
-import type { JobPosting, PushEvent, ApplicationData, Profile, ValueMap, FillReport, Artifact } from '../../shared/types';
+import type { JobPosting, PushEvent, ApplicationData, ValueMap, FillReport, StagedFill } from '../../shared/types';
 
 const state = {
   jd: null as JobPosting | null,
@@ -162,7 +161,11 @@ function escapeHtml(s: string): string {
 async function startFillFlow(root: HTMLElement): Promise<void> {
   const probe = await send<{ hasForm: boolean }>({ type: 'preFillCheck' });
   if (!probe.hasForm) {
-    showFillBanner(root, 'No Greenhouse application form on this page yet. Click Apply on the listing first.', 'error');
+    showFillBanner(
+      root,
+      'Could not detect the application form on the active browser tab. Click the job tab (not the side panel), wait for the form to finish loading, then try again. If the form is inside an embedded frame on a company careers site, open the Greenhouse job URL directly (job-boards.greenhouse.io).',
+      'error',
+    );
     return;
   }
 
@@ -173,47 +176,102 @@ async function startFillFlow(root: HTMLElement): Promise<void> {
     return;
   }
 
-  const [profile, artifacts] = await Promise.all([
-    send<Profile | null>({ type: 'getProfile' }),
-    send<Artifact[]>({ type: 'listArtifacts' }),
-  ]);
-  if (!profile) { showFillBanner(root, 'Profile not set.', 'error'); return; }
-  const coverArtifact = artifacts.filter(a => a.kind === 'cover-letter').pop();
-  const valueMap = buildValueMap({ profile, appData, coverLetterMd: coverArtifact?.markdown ?? null });
+  const out = ensureFillOutput(root);
+  out.innerHTML = `<div class="banner">Reading form and generating tailored answers…</div>`;
 
-  renderFillConfirm(root, valueMap, appData);
+  const res = await send<StagedFill | { error: string }>({ type: 'stageFill' });
+  if ('error' in res) {
+    showFillBanner(root, `Couldn't stage fill: ${res.error}`, 'error');
+    return;
+  }
+
+  renderReview(root, res, appData);
 }
 
-function renderFillConfirm(root: HTMLElement, valueMap: ValueMap, appData: ApplicationData): void {
+function renderReview(root: HTMLElement, staged: StagedFill, appData: ApplicationData): void {
   const out = ensureFillOutput(root);
-  const fields = Object.entries(valueMap) as [keyof ValueMap, string][];
+  const llmFailedBanner = staged.llmStatus === 'failed'
+    ? `<div class="banner banner-warning">Couldn't generate tailored answers — only standard fields will be filled. Edit other fields manually before submitting.</div>`
+    : '';
+
+  const canonicalRowsHtml = (Object.entries(staged.canonical) as [string, string][])
+    .map(([k, v]) => `
+      <div class="review-row">
+        <label>${escapeHtml(k)}</label>
+        <input data-canonical-key="${escapeAttr(k)}" value="${escapeAttr(String(v))}" />
+      </div>`).join('');
+
+  const llmRowsHtml = staged.llmRows.map(r => {
+    const labelHtml = `<label>${escapeHtml(r.label || r.fieldId)}${r.confidence === 'low' ? ' <span class="pill">review</span>' : ''}</label>`;
+    let inputHtml: string;
+    if ((r.type === 'select' || r.type === 'radio') && r.options && r.options.length > 0) {
+      const opts = r.options.map(o =>
+        `<option value="${escapeAttr(o)}" ${o === r.answer ? 'selected' : ''}>${escapeHtml(o)}</option>`).join('');
+      inputHtml = `<select data-llm-id="${escapeAttr(r.fieldId)}">${opts}</select>`;
+    } else if (r.type === 'textarea') {
+      inputHtml = `<textarea rows="4" data-llm-id="${escapeAttr(r.fieldId)}">${escapeHtml(r.answer)}</textarea>`;
+    } else {
+      inputHtml = `<input data-llm-id="${escapeAttr(r.fieldId)}" value="${escapeAttr(r.answer)}" />`;
+    }
+    return `<div class="review-row review-row-llm ${r.confidence === 'low' ? 'review-row-low-conf' : ''}">${labelHtml}${inputHtml}</div>`;
+  }).join('');
+
+  const unfillableHtml = staged.unfillable.map(u => `
+    <div class="review-row review-row-skip">
+      <label><input type="checkbox" data-skip-id="${escapeAttr(u.fieldId)}" /> ${escapeHtml(u.label || u.fieldId)} — ${escapeHtml(u.reason)}</label>
+    </div>`).join('');
+
   out.innerHTML = `
-    <h4>Review values to fill</h4>
-    <p>Edit any value, then Confirm. The extension never clicks Submit.</p>
-    <table style="width:100%; border-collapse:collapse">
-      ${fields.map(([k, v]) => `
-        <tr>
-          <td style="padding:4px; width:40%; vertical-align:top"><code>${k}</code></td>
-          <td style="padding:4px"><input data-key="${k}" value="${escapeAttr(v)}" /></td>
-        </tr>`).join('')}
-    </table>
-    <div style="margin-top:8px">
-      <button id="cancelFill">Cancel</button>
-      <button class="primary" id="confirmFill">Confirm and fill</button>
+    <div class="review-screen">
+      ${llmFailedBanner}
+      <section><h3>Standard info</h3>${canonicalRowsHtml || '<small>(no canonical fields)</small>'}</section>
+      <section><h3>Tailored answers</h3>${llmRowsHtml || '<small>(no extra fields to answer)</small>'}</section>
+      ${staged.unfillable.length ? `<section><h3>Will not auto-fill</h3>${unfillableHtml}<small>Tick each to acknowledge you'll handle these manually after submit.</small></section>` : ''}
+      <div style="margin-top:12px">
+        <button id="cancelFill">Cancel</button>
+        <button class="primary" id="confirmFill">Confirm and fill</button>
+      </div>
     </div>
-    <p style="margin-top:8px"><small>Resume file: you will need to upload manually. File uploads cannot be automated.</small></p>
   `;
+
+  const confirmBtn = out.querySelector<HTMLButtonElement>('#confirmFill')!;
+  const updateConfirmEnabled = () => {
+    const skipBoxes = out.querySelectorAll<HTMLInputElement>('input[data-skip-id]');
+    const allChecked = Array.from(skipBoxes).every(b => b.checked);
+    confirmBtn.disabled = !allChecked;
+  };
+  updateConfirmEnabled();
+  out.querySelectorAll<HTMLInputElement>('input[data-skip-id]').forEach(b => {
+    b.addEventListener('change', updateConfirmEnabled);
+  });
+
   out.querySelector<HTMLButtonElement>('#cancelFill')!.onclick = () => { out.innerHTML = ''; };
-  out.querySelector<HTMLButtonElement>('#confirmFill')!.onclick = async () => {
-    const edited: ValueMap = {};
-    out.querySelectorAll<HTMLInputElement>('input[data-key]').forEach(i => {
-      const k = i.dataset.key as keyof ValueMap;
-      edited[k] = i.value;
+  confirmBtn.onclick = async () => {
+    const canonical: Record<string, string> = {};
+    out.querySelectorAll<HTMLInputElement>('input[data-canonical-key]').forEach(inp => {
+      canonical[inp.dataset.canonicalKey!] = inp.value;
     });
-    const updatedAppData = applyEditsToAppData(appData, valueMap, edited);
+    const byFieldId: Record<string, string> = {};
+    out.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>('[data-llm-id]').forEach(inp => {
+      const id = (inp as HTMLElement).dataset.llmId!;
+      byFieldId[id] = (inp as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement).value;
+    });
+    const acknowledgedSkips: string[] = [];
+    out.querySelectorAll<HTMLInputElement>('input[data-skip-id]').forEach(inp => {
+      if (inp.checked) acknowledgedSkips.push(inp.dataset.skipId!);
+    });
+
+    // Persist canonical edits back to applicationData (existing behavior).
+    const updatedAppData = applyEditsToAppData(appData, staged.canonical, canonical as ValueMap);
     if (updatedAppData) await send({ type: 'updateApplicationData', data: updatedAppData });
 
-    const report = await send<FillReport>({ type: 'fill', valueMap: edited });
+    const report = await send<FillReport | null>({
+      type: 'fill', canonical: canonical as ValueMap, byFieldId, acknowledgedSkips,
+    });
+    if (!report) {
+      showFillBanner(root, 'Fill failed: no report returned.', 'error');
+      return;
+    }
     renderFillReport(out, report);
   };
 }
@@ -242,13 +300,22 @@ function applyEditsToAppData(orig: ApplicationData, before: ValueMap, after: Val
 }
 
 function renderFillReport(out: Element, report: FillReport): void {
+  const filledList = report.filled.length
+    ? `<ul>${report.filled.map(f => `<li>${escapeHtml(f.label || f.fieldId)} <span class="pill">${f.source}</span></li>`).join('')}</ul>`
+    : '<small>(none)</small>';
+  const failedList = report.failed.length
+    ? `<ul>${report.failed.map(f => `<li>${escapeHtml(f.label || f.fieldId)} — ${escapeHtml(f.reason)}</li>`).join('')}</ul>`
+    : '';
+  const skippedList = report.acknowledgedSkipped.length
+    ? `<ul>${report.acknowledgedSkipped.map(s => `<li>${escapeHtml(s.label || s.fieldId)} — ${escapeHtml(s.reason)}</li>`).join('')}</ul>`
+    : '';
   out.innerHTML = `
-    <h4>Fill report</h4>
-    <p><strong>Filled (${report.filled.length}):</strong> ${report.filled.map(f => f.field).join(', ') || '(none)'}</p>
-    <p><strong>Skipped (${report.skipped.length}):</strong> ${report.skipped.map(s => `${s.field} — ${s.reason}`).join('; ') || '(none)'}</p>
-    ${report.skipped.some(s => s.reason === 'requires_upload') ? `<div class="banner">Resume upload required: most ATS forms want a PDF or DOCX. Convert your tailored .md in your editor before uploading.</div>` : ''}
-    ${report.needsUserAttention.length ? `<div class="banner"><strong>Needs your attention:</strong><ul>${report.needsUserAttention.map(n => `<li>${escapeAttr(n.label)}</li>`).join('')}</ul></div>` : ''}
-    ${report.filled.length === 0 && report.needsUserAttention.length === 0 ? `<div class="banner error">Filled 0 fields. Greenhouse may have changed. Report this if it keeps happening.</div>` : ''}
+    <h4>Fill complete</h4>
+    <p><strong>Filled (${report.filled.length}):</strong></p>${filledList}
+    ${report.failed.length ? `<p><strong>Failed (${report.failed.length}):</strong></p>${failedList}` : ''}
+    ${report.acknowledgedSkipped.length ? `<p><strong>You'll handle manually:</strong></p>${skippedList}` : ''}
+    ${report.filled.length === 0 && report.failed.length === 0 && report.acknowledgedSkipped.length === 0
+      ? `<div class="banner error">Filled 0 fields. Greenhouse may have changed.</div>` : ''}
   `;
 }
 
