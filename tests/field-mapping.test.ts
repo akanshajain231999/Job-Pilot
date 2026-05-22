@@ -79,4 +79,11 @@ describe('buildValueMap', () => {
     const noPhone: Profile = { ...profile, contact: { ...profile.contact, phone: null } };
     expect(buildValueMap({ profile: noPhone, appData, coverLetterMd: null }).phone).toBeUndefined();
   });
+
+  it('produces the same canonical keys when personalWebsiteUrl is set', () => {
+    const withSite = { ...profile, personalWebsiteUrl: 'https://example.com' };
+    const baseline = buildValueMap({ profile, appData, coverLetterMd: null });
+    const withSiteMap = buildValueMap({ profile: withSite, appData, coverLetterMd: null });
+    expect(Object.keys(withSiteMap).sort()).toEqual(Object.keys(baseline).sort());
+  });
 });
