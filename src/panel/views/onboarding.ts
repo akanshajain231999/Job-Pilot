@@ -26,6 +26,7 @@ const state = { step: 1 as Step, draft: blank() };
 function blank(): Profile {
   return {
     resumeMarkdown: '',
+    personalWebsiteUrl: null,
     preferences: { targetRoles: [], locations: [], minSalary: null, mustHaves: [], dealbreakers: [] },
     contact: { name: '', email: '', phone: null, links: [] },
   };
@@ -82,6 +83,10 @@ function renderStep2(root: HTMLElement): void {
     <label>Locations<input id="locations" /></label>
     <label>LinkedIn URL<input id="linkedin" /></label>
     <label>GitHub URL<input id="github" /></label>
+    <label>Personal website (optional)
+      <input id="website" type="url" placeholder="https://yourname.example.com" />
+      <small style="display:block; color:#555">Public URL Claude can read for additional context about your projects and writing.</small>
+    </label>
     <div style="margin-top:8px">
       <button id="back">Back</button>
       <button class="primary" id="next">Next</button>
@@ -94,9 +99,10 @@ function renderStep2(root: HTMLElement): void {
   get('locations').value = state.draft.preferences.locations.join(', ');
   get('linkedin').value = state.draft.contact.links.find(l => l.label === 'LinkedIn')?.url ?? '';
   get('github').value = state.draft.contact.links.find(l => l.label === 'GitHub')?.url ?? '';
+  get('website').value = state.draft.personalWebsiteUrl ?? '';
 
   root.querySelector<HTMLButtonElement>('#back')!.onclick = () => { state.step = 1; renderOnboarding(root); };
-  root.querySelector<HTMLButtonElement>('#next')!.onclick = () => {
+  root.querySelector<HTMLButtonElement>('#next')!.onclick = async () => {
     state.draft.contact.name = get('name').value.trim();
     state.draft.contact.email = get('email').value.trim();
     state.draft.preferences.targetRoles = csv(get('roles').value);
@@ -105,6 +111,24 @@ function renderStep2(root: HTMLElement): void {
     if (get('linkedin').value.trim()) state.draft.contact.links.push({ label: 'LinkedIn', url: get('linkedin').value.trim() });
     if (get('github').value.trim()) state.draft.contact.links.push({ label: 'GitHub', url: get('github').value.trim() });
     if (!state.draft.contact.name || !state.draft.contact.email) { alert('Name and email required.'); return; }
+    const websiteRaw = get('website').value.trim();
+    let websiteUrl: string | null = null;
+    if (websiteRaw) {
+      try {
+        const u = new URL(websiteRaw);
+        if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error('bad scheme');
+        websiteUrl = websiteRaw;
+        try {
+          await chrome.permissions.request({ origins: [`${u.protocol}//${u.host}/*`] });
+        } catch {
+          // user denied permission; URL is saved anyway, but content won't be fetched
+        }
+      } catch {
+        alert('Personal website URL must start with http:// or https://');
+        return;
+      }
+    }
+    state.draft.personalWebsiteUrl = websiteUrl;
     state.step = 3; renderOnboarding(root);
   };
 }
