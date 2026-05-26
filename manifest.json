@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "AutoProjectResume",
+  "name": "Job Pilot",
   "version": "0.1.0",
   "description": "Tailor your resume, write a cover letter, and fill Greenhouse application forms in one click.",
   "permissions": ["sidePanel", "storage", "scripting", "activeTab", "tabs"],
@@ -19,7 +19,7 @@
     "default_path": "panel/index.html"
   },
   "action": {
-    "default_title": "AutoProjectResume",
+    "default_title": "Job Pilot",
     "default_icon": {
       "16": "icons/icon16.png",
       "48": "icons/icon48.png",
