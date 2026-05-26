@@ -1,0 +1,54 @@
+export type MasterProfile = {
+  contact: {
+    name: string; email: string; phone: string;
+    city: string; state: string; country: string;
+  };
+  links: { linkedin: string; github: string; website: string };
+  summary: string;
+  experience: { company: string; title: string; start: string; end: string; bullets: string[] }[];
+  education: { school: string; degree: string; field: string; start: string; end: string }[];
+  skills: string[];
+  projects: { name: string; description: string; link: string }[];
+  certifications: string[];
+};
+
+export type DesignSpec = {
+  columns: 1 | 2;
+  sectionOrder: string[];
+  fonts: { heading: string; body: string };
+  sizes: { name: number; heading: number; body: number };
+  accentColor: string;
+  margins: string;
+};
+
+export type ParsedResume = { masterProfile: MasterProfile; designSpec: DesignSpec };
+
+export type Message =
+  | { type: 'getApiKey' }
+  | { type: 'setApiKey'; apiKey: string }
+  | { type: 'validateApiKey'; apiKey: string }
+  | { type: 'getProfile' }
+  | { type: 'saveProfile'; masterProfile: MasterProfile; designSpec: DesignSpec }
+  | { type: 'parseResume'; pdfBase64: string }
+  | { type: 'getDebug' }
+  | { type: 'setDebug'; on: boolean };
+
+export type ValidateResult = { ok: true } | { ok: false; error: string };
+export type StoredProfile = { masterProfile: MasterProfile; designSpec: DesignSpec } | null;
+
+export function emptyProfile(): MasterProfile {
+  return {
+    contact: { name: '', email: '', phone: '', city: '', state: '', country: '' },
+    links: { linkedin: '', github: '', website: '' },
+    summary: '', experience: [], education: [], skills: [], projects: [], certifications: [],
+  };
+}
+
+export function emptyDesignSpec(): DesignSpec {
+  return {
+    columns: 1, sectionOrder: ['summary', 'experience', 'education', 'skills'],
+    fonts: { heading: 'Helvetica', body: 'Helvetica' },
+    sizes: { name: 22, heading: 13, body: 10 },
+    accentColor: '#5b5bf6', margins: '0.75in',
+  };
+}
