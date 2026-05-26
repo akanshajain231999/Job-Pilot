@@ -5,10 +5,11 @@ import { renderResume } from './views/setup-resume';
 import { renderReview } from './views/setup-review';
 import { renderMain } from './views/main';
 import { renderSettings } from './views/settings';
+import { renderDocumentReview } from './views/document-review';
 
 const log = createLogger('panel');
 
-export type View = 'api-key' | 'resume' | 'review' | 'main' | 'settings';
+export type View = 'api-key' | 'resume' | 'review' | 'main' | 'settings' | 'documents';
 
 // In-memory setup carry-over (parsed result flows from resume → review).
 export const setupCtx: { parsed: ParsedResume | null } = { parsed: null };
@@ -35,6 +36,7 @@ function render(): void {
     case 'review':   renderReview(view); break;
     case 'main':     void renderMain(view); break;
     case 'settings': void renderSettings(view); break;
+    case 'documents': void renderDocumentReview(view); break;
   }
 }
 
