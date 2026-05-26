@@ -1,75 +1,65 @@
-import type { Message, PushEvent, AtsKind, Profile } from '../shared/types';
-import { renderOnboarding } from './views/onboarding';
+import type { Message, StoredProfile, ParsedResume } from '../shared/types';
+import { createLogger, initDebugFromStorage } from '../shared/logger';
+import { renderApiKey } from './views/setup-api-key';
+import { renderResume } from './views/setup-resume';
+import { renderReview } from './views/setup-review';
 import { renderMain } from './views/main';
 import { renderSettings } from './views/settings';
-import { renderApplicationData } from './views/application-data';
 
-export type View = 'onboarding' | 'main' | 'application-data' | 'settings';
+const log = createLogger('panel');
 
-export type AppState = {
-  view: View;
-  atsKind: AtsKind;
-};
+export type View = 'api-key' | 'resume' | 'review' | 'main' | 'settings';
 
-const state: AppState = { view: 'onboarding', atsKind: null };
-
-const port = chrome.runtime.connect({ name: 'panel' });
-port.onMessage.addListener((ev: PushEvent) => {
-  if (ev.type === 'atsChanged') {
-    state.atsKind = ev.kind;
-    bus.dispatchEvent(new CustomEvent('atsChanged', { detail: ev.kind }));
-  } else {
-    bus.dispatchEvent(new CustomEvent(ev.type, { detail: ev }));
-  }
-});
-
-export const bus = new EventTarget();
+// In-memory setup carry-over (parsed result flows from resume → review).
+export const setupCtx: { parsed: ParsedResume | null } = { parsed: null };
 
 export async function send<T = unknown>(msg: Message): Promise<T> {
   const res = await chrome.runtime.sendMessage(msg);
-  if (!res?.ok) throw new Error(res?.error ?? 'message failed');
+  if (!res?.ok) { log.error('send failed', msg.type, res?.error); throw new Error(res?.error ?? 'message failed'); }
   return res.data as T;
 }
 
-export function navigate(view: View): void {
-  state.view = view;
-  render();
-}
-
-export function getState(): Readonly<AppState> {
-  return state;
-}
+let current: View = 'api-key';
+export function navigate(view: View): void { current = view; render(); }
 
 function render(): void {
-  renderNav();
-  const root = document.getElementById('view')!;
+  const root = document.getElementById('app')!;
   root.innerHTML = '';
-  switch (state.view) {
-    case 'onboarding':       renderOnboarding(root); return;
-    case 'main':             renderMain(root); return;
-    case 'application-data': void renderApplicationData(root); return;
-    case 'settings':         void renderSettings(root); return;
+  const showNav = current === 'main' || current === 'settings';
+  if (showNav) root.appendChild(navBar());
+  const view = document.createElement('div');
+  root.appendChild(view);
+  switch (current) {
+    case 'api-key':  renderApiKey(view); break;
+    case 'resume':   renderResume(view); break;
+    case 'review':   renderReview(view); break;
+    case 'main':     void renderMain(view); break;
+    case 'settings': void renderSettings(view); break;
   }
 }
 
-function renderNav(): void {
-  const nav = document.getElementById('nav')!;
-  nav.innerHTML = '';
-  if (state.view === 'onboarding') return;
-  for (const v of ['main', 'settings'] as const) {
-    const btn = document.createElement('button');
-    btn.textContent = v === 'main' ? 'Main' : 'Settings';
-    if (state.view === v) btn.classList.add('active');
-    btn.onclick = () => navigate(v);
-    nav.appendChild(btn);
+function navBar(): HTMLElement {
+  const nav = document.createElement('nav');
+  for (const [v, label] of [['main', 'Home'], ['settings', 'Settings']] as const) {
+    const b = document.createElement('button');
+    b.textContent = label;
+    if (current === v) b.classList.add('active');
+    b.onclick = () => navigate(v);
+    nav.appendChild(b);
   }
+  return nav;
 }
 
 async function boot(): Promise<void> {
-  const profile = await send<Profile | null>({ type: 'getProfile' });
-  const apiKey = await send<string | null>({ type: 'getApiKey' });
-  state.view = (profile && apiKey) ? 'main' : 'onboarding';
+  await initDebugFromStorage();
+  const [apiKey, profile] = await Promise.all([
+    send<string | null>({ type: 'getApiKey' }),
+    send<StoredProfile>({ type: 'getProfile' }),
+  ]);
+  if (!apiKey) current = 'api-key';
+  else if (!profile) current = 'resume';
+  else current = 'main';
   render();
 }
 
-boot();
+void boot();
