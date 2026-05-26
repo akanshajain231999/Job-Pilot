@@ -49,6 +49,14 @@ export type Message =
   | { type: 'getProfile' }
   | { type: 'saveProfile'; masterProfile: MasterProfile; designSpec: DesignSpec }
   | { type: 'parseResume'; pdfBase64: string }
+  | { type: 'tailorResume'; jdText: string; pages?: number }
+  | { type: 'writeCoverLetter'; jdText: string }
+  | { type: 'renderResumePdf'; tailored: TailoredResume }
+  | { type: 'renderCoverPdf'; letterText: string }
+  | { type: 'saveArtifact'; artifact: JobArtifact }
+  | { type: 'listArtifacts' }
+  | { type: 'getArtifact'; jobUrl: string }
+  | { type: 'deleteArtifact'; jobUrl: string }
   | { type: 'getDebug' }
   | { type: 'setDebug'; on: boolean };
 

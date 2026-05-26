@@ -1,11 +1,26 @@
-import type { Message } from '../shared/types';
+import type { Message, MasterProfile, DesignSpec } from '../shared/types';
 import * as storage from './storage';
+import * as artifacts from './artifacts';
 import { validateKey } from './anthropic-client';
 import { parseResume } from './profile-parser';
+import { tailorResume, writeCoverLetter } from './tailor';
+import { renderResumePdf, renderCoverPdf } from './pdf-renderer';
 import { createLogger, initDebugFromStorage } from '../shared/logger';
 
 const log = createLogger('bg');
 void initDebugFromStorage();
+
+async function requireApiKey(): Promise<string> {
+  const apiKey = await storage.getApiKey();
+  if (!apiKey) throw new Error('No API key set.');
+  return apiKey;
+}
+
+async function requireProfile(): Promise<{ masterProfile: MasterProfile; designSpec: DesignSpec }> {
+  const profile = await storage.getProfile();
+  if (!profile) throw new Error('No master profile saved.');
+  return profile;
+}
 
 chrome.runtime.onMessage.addListener((msg: Message, _sender, sendResponse) => {
   log.debug('message', msg.type);
@@ -22,11 +37,27 @@ async function handle(msg: Message): Promise<unknown> {
     case 'validateApiKey': return validateKey(msg.apiKey);
     case 'getProfile':     return storage.getProfile();
     case 'saveProfile':    await storage.saveProfile(msg.masterProfile, msg.designSpec); return null;
-    case 'parseResume': {
-      const apiKey = await storage.getApiKey();
-      if (!apiKey) throw new Error('No API key set.');
-      return parseResume(apiKey, msg.pdfBase64);
+    case 'parseResume':    return parseResume(await requireApiKey(), msg.pdfBase64);
+    case 'tailorResume': {
+      const { masterProfile } = await requireProfile();
+      return tailorResume(await requireApiKey(), masterProfile, msg.jdText, msg.pages);
     }
+    case 'writeCoverLetter': {
+      const { masterProfile } = await requireProfile();
+      return writeCoverLetter(await requireApiKey(), masterProfile, msg.jdText);
+    }
+    case 'renderResumePdf': {
+      const { masterProfile, designSpec } = await requireProfile();
+      return renderResumePdf(masterProfile, msg.tailored, designSpec);
+    }
+    case 'renderCoverPdf': {
+      const { masterProfile, designSpec } = await requireProfile();
+      return renderCoverPdf(masterProfile, msg.letterText, designSpec);
+    }
+    case 'saveArtifact':   return artifacts.saveArtifact(msg.artifact);
+    case 'listArtifacts':  return artifacts.listArtifacts();
+    case 'getArtifact':    return artifacts.getArtifact(msg.jobUrl);
+    case 'deleteArtifact': await artifacts.deleteArtifact(msg.jobUrl); return null;
     case 'getDebug':       return storage.getDebug();
     case 'setDebug':       await storage.setDebugMode(msg.on); return null;
   }
