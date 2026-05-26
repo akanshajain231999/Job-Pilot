@@ -3,7 +3,7 @@
   "name": "Job Pilot",
   "version": "0.1.0",
   "description": "AI-driven job application assistant — tailor your resume, write cover letters, and fill any application form.",
-  "permissions": ["sidePanel", "storage", "scripting", "activeTab", "tabs"],
+  "permissions": ["sidePanel", "storage", "scripting", "activeTab", "tabs", "offscreen"],
   "host_permissions": ["https://api.anthropic.com/*"],
   "background": { "service_worker": "background/index.js", "type": "module" },
   "side_panel": { "default_path": "panel/index.html" },

@@ -9,10 +9,10 @@ import { inlineToHtml, escapeHtml } from './inline-markup';
 
 const SERIF = `'Latin Modern Roman', 'Tinos', 'Times New Roman', Georgia, serif`;
 
-const DEFAULT_ORDER = ['summary', 'skills', 'experience', 'projects', 'education', 'certifications'];
+export const DEFAULT_ORDER = ['summary', 'skills', 'experience', 'projects', 'education', 'certifications'];
 
 // Normalize a designSpec section label to a canonical renderer key.
-function sectionKey(raw: string): string {
+export function sectionKey(raw: string): string {
   const s = raw.toLowerCase();
   if (s.includes('summary') || s.includes('profile') || s.includes('objective')) return 'summary';
   if (s.includes('skill')) return 'skills';
@@ -21,6 +21,22 @@ function sectionKey(raw: string): string {
   if (s.includes('education')) return 'education';
   if (s.includes('cert')) return 'certifications';
   return s;
+}
+
+/**
+ * Canonical section order for a designSpec: its sectionOrder first (normalized
+ * and de-duped to known keys), then any remaining known sections. Shared by the
+ * HTML preview and the PDF renderer so the two never drift in ordering.
+ */
+export function orderSections(design: DesignSpec): string[] {
+  const known = new Set(DEFAULT_ORDER);
+  const ordered: string[] = [];
+  for (const raw of design.sectionOrder?.length ? design.sectionOrder : DEFAULT_ORDER) {
+    const k = sectionKey(raw);
+    if (known.has(k) && !ordered.includes(k)) ordered.push(k);
+  }
+  for (const k of DEFAULT_ORDER) if (!ordered.includes(k)) ordered.push(k);
+  return ordered;
 }
 
 /** A baseline "tailored" view straight from the profile (preview before AI tailoring). */
