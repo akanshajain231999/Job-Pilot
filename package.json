@@ -14,12 +14,14 @@
     "@types/chrome": "^0.0.260",
     "@types/jsdom": "^28.0.3",
     "@types/node": "^20.10.0",
+    "@types/pdfmake": "^0.3.3",
     "esbuild": "^0.20.0",
     "jsdom": "^24.0.0",
     "typescript": "^5.4.0",
     "vitest": "^1.4.0"
   },
   "dependencies": {
-    "pdfjs-dist": "^5.7.284"
+    "pdfjs-dist": "^5.7.284",
+    "pdfmake": "^0.2.23"
   }
 }

@@ -23,6 +23,25 @@ export type DesignSpec = {
 
 export type ParsedResume = { masterProfile: MasterProfile; designSpec: DesignSpec };
 
+// SP2 — per-job tailored content. Rewrites summary, per-role bullets, and skill
+// emphasis only; education/projects/certs pass through from the master profile.
+export type TailoredResume = {
+  summary: string;
+  experience: { company: string; title: string; start: string; end: string; bullets: string[] }[];
+  skills: string[];
+};
+
+export type JobArtifact = {
+  jobUrl: string;
+  jobTitle: string;
+  jdText: string;
+  tailored: TailoredResume;
+  letterText: string;
+  resumePdf: string; // base64
+  coverPdf: string;  // base64
+  createdAt: string; // ISO
+};
+
 export type Message =
   | { type: 'getApiKey' }
   | { type: 'setApiKey'; apiKey: string }
@@ -30,8 +49,20 @@ export type Message =
   | { type: 'getProfile' }
   | { type: 'saveProfile'; masterProfile: MasterProfile; designSpec: DesignSpec }
   | { type: 'parseResume'; pdfBase64: string }
+  | { type: 'fetchJd'; url: string }
+  | { type: 'fetchJdFromTab' }
+  | { type: 'tailorResume'; jdText: string; pages?: number }
+  | { type: 'writeCoverLetter'; jdText: string }
+  | { type: 'renderResumePdf'; tailored: TailoredResume }
+  | { type: 'renderCoverPdf'; letterText: string }
+  | { type: 'saveArtifact'; artifact: JobArtifact }
+  | { type: 'listArtifacts' }
+  | { type: 'getArtifact'; jobUrl: string }
+  | { type: 'deleteArtifact'; jobUrl: string }
   | { type: 'getDebug' }
   | { type: 'setDebug'; on: boolean };
+
+export type FetchedJd = { jobTitle: string; jdText: string };
 
 export type ValidateResult = { ok: true } | { ok: false; error: string };
 export type StoredProfile = { masterProfile: MasterProfile; designSpec: DesignSpec } | null;
