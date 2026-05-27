@@ -61,4 +61,5 @@ nav button.active { color: var(--accent); background: var(--accent-soft); }
 .preview-shell { width: 400px; max-width: 100%; height: 517px; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-sm); background: #fff; }
 .preview-frame { width: 816px; height: 1056px; border: 0; transform: scale(0.49); transform-origin: top left; }
 a.btn { display: inline-block; text-align: center; text-decoration: none; }
+.linklike { background: none; border: none; color: var(--accent); font: inherit; font-size: 12.5px; cursor: pointer; padding: 0; text-decoration: underline; }
 .field code { font-family: ui-monospace, monospace; font-size: 11px; background: var(--soft2); padding: 1px 4px; border-radius: 4px; color: var(--ink); }

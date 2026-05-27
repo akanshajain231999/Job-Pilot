@@ -54,10 +54,11 @@ export async function renderDocumentReview(root: HTMLElement): Promise<void> {
       <input id="jobTitle" type="text" placeholder="Senior Software Engineer" />
     </label>
     <label class="field" style="margin-bottom:6px">Job URL</label>
-    <div class="row" style="margin-bottom:14px">
+    <div class="row">
       <input id="jobUrl" type="text" placeholder="Greenhouse or Lever URL" />
       <button id="fetchJd" class="btn ghost" style="width:auto;white-space:nowrap;padding:11px 14px">Fetch JD</button>
     </div>
+    <div style="margin:6px 0 14px"><button id="useTab" class="linklike">or grab the JD from the current browser tab</button></div>
     <label class="field">Job description
       <textarea id="jd" rows="6" placeholder="Paste the JD here, or Fetch JD from a Greenhouse/Lever URL above…"></textarea>
     </label>
@@ -151,25 +152,32 @@ export async function renderDocumentReview(root: HTMLElement): Promise<void> {
     updatePreview();
   }
 
-  el<HTMLButtonElement>('fetchJd').onclick = async () => {
-    const url = el<HTMLInputElement>('jobUrl').value.trim();
-    if (!url) { setError('Paste a job URL first.'); return; }
+  // Shared by both JD-import buttons: run the fetch, fill the JD + (blank) title.
+  async function importJd(btn: HTMLButtonElement, busyLabel: string, run: () => Promise<FetchedJd>): Promise<void> {
     setError(null);
-    const btn = el<HTMLButtonElement>('fetchJd');
     const prev = btn.textContent;
-    btn.disabled = true; btn.textContent = 'Fetching…';
+    btn.disabled = true; btn.textContent = busyLabel;
     try {
-      const { jobTitle, jdText } = await send<FetchedJd>({ type: 'fetchJd', url });
+      const { jobTitle, jdText } = await run();
       el<HTMLTextAreaElement>('jd').value = jdText;
       const titleInput = el<HTMLInputElement>('jobTitle');
       if (jobTitle && !titleInput.value.trim()) titleInput.value = jobTitle;
-      setStatus(`Fetched ${jdText.length.toLocaleString()} characters. Review the description, then generate.`);
+      setStatus(`Imported ${jdText.length.toLocaleString()} characters. Review the description, then generate.`);
     } catch (e) {
       setError(String((e as Error)?.message ?? e));
     } finally {
       btn.disabled = false; btn.textContent = prev;
     }
+  }
+
+  el<HTMLButtonElement>('fetchJd').onclick = () => {
+    const url = el<HTMLInputElement>('jobUrl').value.trim();
+    if (!url) { setError('Paste a job URL first.'); return; }
+    return importJd(el<HTMLButtonElement>('fetchJd'), 'Fetching…', () => send<FetchedJd>({ type: 'fetchJd', url }));
   };
+
+  el<HTMLButtonElement>('useTab').onclick = () =>
+    importJd(el<HTMLButtonElement>('useTab'), 'Reading tab…', () => send<FetchedJd>({ type: 'fetchJdFromTab' }));
 
   el<HTMLButtonElement>('gen').onclick = async () => {
     const jdText = el<HTMLTextAreaElement>('jd').value.trim();

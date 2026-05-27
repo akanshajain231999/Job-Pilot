@@ -50,6 +50,7 @@ export type Message =
   | { type: 'saveProfile'; masterProfile: MasterProfile; designSpec: DesignSpec }
   | { type: 'parseResume'; pdfBase64: string }
   | { type: 'fetchJd'; url: string }
+  | { type: 'fetchJdFromTab' }
   | { type: 'tailorResume'; jdText: string; pages?: number }
   | { type: 'writeCoverLetter'; jdText: string }
   | { type: 'renderResumePdf'; tailored: TailoredResume }

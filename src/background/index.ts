@@ -3,7 +3,7 @@ import * as storage from './storage';
 import * as artifacts from './artifacts';
 import { validateKey } from './anthropic-client';
 import { parseResume } from './profile-parser';
-import { fetchJobDescription } from './jd-fetch';
+import { fetchJobDescription, fetchJdFromActiveTab } from './jd-fetch';
 import { tailorResume, writeCoverLetter } from './tailor';
 import { renderResumePdf, renderCoverPdf } from './pdf-renderer';
 import { createLogger, initDebugFromStorage } from '../shared/logger';
@@ -40,6 +40,7 @@ async function handle(msg: Message): Promise<unknown> {
     case 'saveProfile':    await storage.saveProfile(msg.masterProfile, msg.designSpec); return null;
     case 'parseResume':    return parseResume(await requireApiKey(), msg.pdfBase64);
     case 'fetchJd':        return fetchJobDescription(msg.url);
+    case 'fetchJdFromTab': return fetchJdFromActiveTab();
     case 'tailorResume': {
       const { masterProfile } = await requireProfile();
       return tailorResume(await requireApiKey(), masterProfile, msg.jdText, msg.pages);

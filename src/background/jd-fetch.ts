@@ -96,3 +96,39 @@ export async function fetchJobDescription(rawUrl: string): Promise<FetchedJd> {
   ].filter(Boolean).join('\n\n');
   return { jobTitle: String(json.text ?? ''), jdText: body.trim() };
 }
+
+/**
+ * Grab the JD from the active browser tab. For a recognized ATS URL we use the
+ * clean API path; otherwise we inject a heuristic text extractor (uses the
+ * existing activeTab + scripting grant, so no broad host permission). The page
+ * must be the active tab the panel was opened over.
+ */
+export async function fetchJdFromActiveTab(): Promise<FetchedJd> {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (!tab?.id) throw new Error('No active tab found.');
+
+  if (tab.url && detect(tab.url)) {
+    try { return await fetchJobDescription(tab.url); } catch (e) { log.warn('api path failed, scraping', e); }
+  }
+
+  let results;
+  try {
+    results = await chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      func: () => {
+        const main = document.querySelector('main, [role="main"], article');
+        const host = main && (main as HTMLElement).innerText.trim().length > 200 ? (main as HTMLElement) : document.body;
+        const jdText = ((host?.innerText ?? '').replace(/\n{3,}/g, '\n\n').trim()).slice(0, 20000);
+        const jobTitle = (document.querySelector('h1')?.textContent ?? document.title ?? '').trim();
+        return { jobTitle, jdText };
+      },
+    });
+  } catch (e) {
+    throw new Error("Can't read this tab. Open the job posting as the active tab and reopen the panel from the toolbar, or paste the JD.");
+  }
+
+  const out = results?.[0]?.result as FetchedJd | undefined;
+  if (!out?.jdText) throw new Error("Couldn't find job text on this page. Paste the JD manually.");
+  log.debug('scraped tab', { chars: out.jdText.length });
+  return out;
+}
