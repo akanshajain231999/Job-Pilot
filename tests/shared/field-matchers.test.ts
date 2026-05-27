@@ -18,6 +18,12 @@ describe('matchCanonical', () => {
     expect(matchCanonical(f('Why do you want to work here? *', 'custom_42', 'textarea'))).toBeNull();
     expect(matchCanonical(f('How many years of Python experience?', 'years_python'))).toBeNull();
   });
+  it('does not mis-map qualified name fields to fullName', () => {
+    expect(matchCanonical(f('Company Name', 'company_name'))).toBeNull();
+    expect(matchCanonical(f('Manager Name', 'manager_name'))).toBeNull();
+    expect(matchCanonical(f('Full Name', 'name'))).toBe('fullName');
+    expect(matchCanonical(f('Hotel preference', 'hotel_pref'))).not.toBe('phone');
+  });
 });
 
 describe('isSensitive', () => {
@@ -26,5 +32,8 @@ describe('isSensitive', () => {
     expect(isSensitive(f('Desired salary', 'salary'))).toBe(true);
     expect(isSensitive(f('Email', 'email'))).toBe(false);
     expect(isSensitive(f('Are you authorized to work in the US?', 'auth_radio', 'radio'))).toBe(false);
+  });
+  it('does not false-positive on embrace', () => {
+    expect(isSensitive(f('What makes you embrace our mission?', 'embrace_q', 'textarea'))).toBe(false);
   });
 });
