@@ -122,7 +122,10 @@ Stored under an `artifacts` list in `chrome.storage.local`, keyed/filterable by 
 ## 8. Out of scope (later sub-projects)
 - Form detection, field mapping, filling, and **attaching** these PDFs → SP3.
 - Per-job orchestration UI (detect → prepare → review → fill) → SP4.
-- JD scraping from the page → SP4 (for SP2, JD text can be pasted for development/testing).
+- General JD scraping from arbitrary pages → SP4. **Pulled forward in SP2:** a
+  reliable, API-backed "Fetch JD" for **Greenhouse and Lever** URLs (their public
+  JSON APIs), filling the JD box from a pasted posting URL. Other sites still paste
+  manually until SP4's page scraping lands.
 
 ---
 

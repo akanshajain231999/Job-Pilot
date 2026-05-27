@@ -49,6 +49,7 @@ export type Message =
   | { type: 'getProfile' }
   | { type: 'saveProfile'; masterProfile: MasterProfile; designSpec: DesignSpec }
   | { type: 'parseResume'; pdfBase64: string }
+  | { type: 'fetchJd'; url: string }
   | { type: 'tailorResume'; jdText: string; pages?: number }
   | { type: 'writeCoverLetter'; jdText: string }
   | { type: 'renderResumePdf'; tailored: TailoredResume }
@@ -59,6 +60,8 @@ export type Message =
   | { type: 'deleteArtifact'; jobUrl: string }
   | { type: 'getDebug' }
   | { type: 'setDebug'; on: boolean };
+
+export type FetchedJd = { jobTitle: string; jdText: string };
 
 export type ValidateResult = { ok: true } | { ok: false; error: string };
 export type StoredProfile = { masterProfile: MasterProfile; designSpec: DesignSpec } | null;

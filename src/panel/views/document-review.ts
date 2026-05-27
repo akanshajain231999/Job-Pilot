@@ -5,7 +5,7 @@
 
 import { send, navigate } from '../app';
 import { buildResumeHtml, baselineTailored } from '../../shared/resume-template';
-import type { StoredProfile, MasterProfile, DesignSpec, TailoredResume, JobArtifact } from '../../shared/types';
+import type { StoredProfile, MasterProfile, DesignSpec, TailoredResume, JobArtifact, FetchedJd } from '../../shared/types';
 
 type State = {
   profile: MasterProfile;
@@ -53,11 +53,13 @@ export async function renderDocumentReview(root: HTMLElement): Promise<void> {
     <label class="field">Job title
       <input id="jobTitle" type="text" placeholder="Senior Software Engineer" />
     </label>
-    <label class="field">Job URL
-      <input id="jobUrl" type="text" placeholder="https://…" />
-    </label>
+    <label class="field" style="margin-bottom:6px">Job URL</label>
+    <div class="row" style="margin-bottom:14px">
+      <input id="jobUrl" type="text" placeholder="Greenhouse or Lever URL" />
+      <button id="fetchJd" class="btn ghost" style="width:auto;white-space:nowrap;padding:11px 14px">Fetch JD</button>
+    </div>
     <label class="field">Job description
-      <textarea id="jd" rows="6" placeholder="Paste the JD here…"></textarea>
+      <textarea id="jd" rows="6" placeholder="Paste the JD here, or Fetch JD from a Greenhouse/Lever URL above…"></textarea>
     </label>
     <label class="field">Resume length
       <select id="pages"><option value="1">1 page</option><option value="2">2 pages</option></select>
@@ -148,6 +150,26 @@ export async function renderDocumentReview(root: HTMLElement): Promise<void> {
     el<HTMLDivElement>('previewWrap').hidden = false;
     updatePreview();
   }
+
+  el<HTMLButtonElement>('fetchJd').onclick = async () => {
+    const url = el<HTMLInputElement>('jobUrl').value.trim();
+    if (!url) { setError('Paste a job URL first.'); return; }
+    setError(null);
+    const btn = el<HTMLButtonElement>('fetchJd');
+    const prev = btn.textContent;
+    btn.disabled = true; btn.textContent = 'Fetching…';
+    try {
+      const { jobTitle, jdText } = await send<FetchedJd>({ type: 'fetchJd', url });
+      el<HTMLTextAreaElement>('jd').value = jdText;
+      const titleInput = el<HTMLInputElement>('jobTitle');
+      if (jobTitle && !titleInput.value.trim()) titleInput.value = jobTitle;
+      setStatus(`Fetched ${jdText.length.toLocaleString()} characters. Review the description, then generate.`);
+    } catch (e) {
+      setError(String((e as Error)?.message ?? e));
+    } finally {
+      btn.disabled = false; btn.textContent = prev;
+    }
+  };
 
   el<HTMLButtonElement>('gen').onclick = async () => {
     const jdText = el<HTMLTextAreaElement>('jd').value.trim();
