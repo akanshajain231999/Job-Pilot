@@ -1,0 +1,29 @@
+// @vitest-environment jsdom
+import { describe, it, expect, beforeEach } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fillFields } from '../../src/content/fill';
+
+beforeEach(() => {
+  document.documentElement.innerHTML = readFileSync(
+    join(process.cwd(), 'tests/fixtures/forms/greenhouse-application.html'), 'utf8');
+});
+
+describe('fillFields', () => {
+  it('fills text/textarea, selects radios, skips blanks', () => {
+    const results = fillFields({
+      '#first_name': { value: 'Akansha' },
+      '#custom_42': { value: 'Because mission.' },
+      '[name="auth_radio"]': { value: 'yes' },
+      '#gender': { value: '', flagged: 'sensitive' },
+      '#missing': { value: 'x' },
+    });
+    expect((document.querySelector('#first_name') as HTMLInputElement).value).toBe('Akansha');
+    expect((document.querySelector('#custom_42') as HTMLTextAreaElement).value).toContain('mission');
+    expect((document.querySelector('input[name="auth_radio"][value="yes"]') as HTMLInputElement).checked).toBe(true);
+    const status = (s: string) => results.find((r) => r.selector === s)?.status;
+    expect(status('#first_name')).toBe('filled');
+    expect(status('#gender')).toBe('skipped');
+    expect(status('#missing')).toBe('failed');
+  });
+});
