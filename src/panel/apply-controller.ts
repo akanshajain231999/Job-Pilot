@@ -84,7 +84,11 @@ function setError(msg: string): void { state.error = msg; state.progress = null;
 function setProgress(msg: string | null): void { state.progress = msg; state.error = null; paint(); }
 
 async function handlePrepare(): Promise<void> {
-  if (state.tab?.kind !== 'known-ats') return;
+  log.debug('handlePrepare click', { tabKind: state.tab?.kind });
+  if (state.tab?.kind !== 'known-ats') {
+    setError(`Can't prepare — the current tab is "${state.tab?.kind ?? 'unknown'}". Switch to a Greenhouse / Lever apply page in Chrome, then try again.`);
+    return;
+  }
   setProgress('Preparing application…');
   try {
     const prepared = await send<PreparedJob>({ type: 'prepareApplication', tabId: state.tab.tabId, url: state.tab.url });
@@ -93,7 +97,8 @@ async function handlePrepare(): Promise<void> {
 }
 
 async function handleRegenerate(): Promise<void> {
-  if (!state.prepared) return;
+  log.debug('handleRegenerate click', { hasPrepared: !!state.prepared });
+  if (!state.prepared) { setError('Nothing to regenerate — prepare an application first.'); return; }
   setProgress('Regenerating…');
   try {
     const next = await send<PreparedJob>({ type: 'regeneratePreparation', prior: state.prepared });
@@ -102,7 +107,20 @@ async function handleRegenerate(): Promise<void> {
 }
 
 async function handleFill(): Promise<void> {
-  if (!state.prepared || state.tab?.kind !== 'known-ats') return;
+  log.debug('handleFill click', {
+    tabKind: state.tab?.kind,
+    hasPrepared: !!state.prepared,
+    tabUrl: state.tab?.kind === 'known-ats' ? state.tab.url : null,
+    preparedUrl: state.prepared?.jobUrl,
+  });
+  if (!state.prepared) { setError('No prepared application to fill. Click Back, then Prepare first.'); return; }
+  if (state.tab?.kind !== 'known-ats') {
+    setError(`Can't fill — the current tab is "${state.tab?.kind ?? 'unknown'}". Switch back to the apply page in Chrome, then click Fill again.`);
+    return;
+  }
+  if (state.tab.url !== state.prepared.jobUrl) {
+    log.warn('tab URL diverged from prepared jobUrl', { tabUrl: state.tab.url, preparedUrl: state.prepared.jobUrl });
+  }
   setProgress('Filling the page…');
   try {
     const { artifact, report } = await send<FillNowResult>({ type: 'fillNow', tabId: state.tab.tabId, url: state.tab.url, prior: state.prepared });
