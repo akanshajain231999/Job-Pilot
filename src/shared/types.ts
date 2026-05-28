@@ -83,3 +83,8 @@ export function emptyDesignSpec(): DesignSpec {
     accentColor: '#5b5bf6', margins: '0.75in',
   };
 }
+
+export type {
+  FieldType, FormFieldSchema, FileInputSchema, FormSchema,
+  CanonicalField, ValueEntry, ValueMap, FieldResult, AttachResult, FillReport,
+} from './form-types';
