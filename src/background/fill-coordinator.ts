@@ -17,9 +17,23 @@ async function inject<T>(tabId: number, func: (...a: any[]) => T, args: any[] = 
   return res?.result as T;
 }
 
+// Permission checks here use `contains`, not `request`. By the time we hit
+// these, the user has already granted per-site permission via the panel's
+// "Check this page" flow (or via the SP4 ats-state path). `request` requires
+// an active user gesture, which is consumed by the awaits between the panel
+// click and reaching this code (PDF render, etc.) — so it throws "must be
+// called during a user gesture". `contains` has no such requirement. If the
+// permission isn't held, error out and direct the user to the Detect screen.
+async function requireOriginPermission(origin: string, action: 'read' | 'fill'): Promise<void> {
+  const held = await chrome.permissions.contains({ origins: [origin] }).catch(() => false);
+  if (held) return;
+  throw new Error(
+    `Permission to ${action} this site isn't granted yet. Go Home -> Apply on this page and click "Check this page" first.`,
+  );
+}
+
 export async function detectInTab(tabId: number, origin: string): Promise<{ isApplicationForm: boolean; formCount: number }> {
-  const granted = await chrome.permissions.request({ origins: [origin] });
-  if (!granted) throw new Error('Permission to read this site was denied.');
+  await requireOriginPermission(origin, 'read');
   return inject(tabId, detectForm);
 }
 
@@ -30,8 +44,7 @@ export async function fillApplicationPage(
   artifact: JobArtifact,
   apiKey: string,
 ): Promise<FillReport> {
-  const granted = await chrome.permissions.request({ origins: [origin] });
-  if (!granted) throw new Error('Permission to fill this site was denied.');
+  await requireOriginPermission(origin, 'fill');
 
   const schema = await inject<ReturnType<typeof readForm>>(tabId, readForm) as FormSchema;
   if (!schema?.fields?.length && !schema?.fileInputs?.length) throw new Error('No application form found on this page.');
