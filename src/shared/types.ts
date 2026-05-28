@@ -59,6 +59,8 @@ export type Message =
   | { type: 'listArtifacts' }
   | { type: 'getArtifact'; jobUrl: string }
   | { type: 'deleteArtifact'; jobUrl: string }
+  | { type: 'detectForm'; tabId: number; origin: string }
+  | { type: 'fillPage'; tabId: number; origin: string; jobUrl: string }
   | { type: 'getDebug' }
   | { type: 'setDebug'; on: boolean };
 

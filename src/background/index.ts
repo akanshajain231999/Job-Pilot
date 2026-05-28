@@ -7,6 +7,7 @@ import { fetchJobDescription, fetchJdFromActiveTab } from './jd-fetch';
 import { tailorResume, writeCoverLetter } from './tailor';
 import { renderResumePdf, renderCoverPdf } from './pdf-renderer';
 import { createLogger, initDebugFromStorage } from '../shared/logger';
+import { detectInTab, fillApplicationPage } from './fill-coordinator';
 
 const log = createLogger('bg');
 void initDebugFromStorage();
@@ -61,6 +62,13 @@ async function handle(msg: Message): Promise<unknown> {
     case 'listArtifacts':  return artifacts.listArtifacts();
     case 'getArtifact':    return artifacts.getArtifact(msg.jobUrl);
     case 'deleteArtifact': await artifacts.deleteArtifact(msg.jobUrl); return null;
+    case 'detectForm':     return detectInTab(msg.tabId, msg.origin);
+    case 'fillPage': {
+      const { masterProfile } = await requireProfile();
+      const artifact = await artifacts.getArtifact(msg.jobUrl);
+      if (!artifact) throw new Error('No saved artifact for this job. Generate the resume/cover first.');
+      return fillApplicationPage(msg.tabId, msg.origin, masterProfile, artifact, await requireApiKey());
+    }
     case 'getDebug':       return storage.getDebug();
     case 'setDebug':       await storage.setDebugMode(msg.on); return null;
   }
