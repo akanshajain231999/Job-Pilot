@@ -12,7 +12,7 @@ import { renderReview } from './views/apply-review';
 import { renderReport } from './views/apply-report';
 import { createLogger } from '../shared/logger';
 import type { TabState, PreparedJob, ApplyBroadcast, FillNowResult } from '../shared/apply-types';
-import type { FillReport, StoredProfile } from '../shared/types';
+import type { FillReport, StoredProfile, MasterProfile, DesignSpec } from '../shared/types';
 
 const log = createLogger('apply-ctl');
 
@@ -25,6 +25,8 @@ type State = {
   report: FillReport | null;
   progress: string | null;       // human label like "tailoring resume…"
   error: string | null;
+  masterProfile: MasterProfile | null;
+  designSpec: DesignSpec | null;
 };
 
 const PROGRESS_LABELS: Record<string, string> = {
@@ -37,7 +39,7 @@ const PROGRESS_LABELS: Record<string, string> = {
   fill: 'Filling the page…',
 };
 
-let state: State = { sub: 'loading', tab: null, prepared: null, report: null, progress: null, error: null };
+let state: State = { sub: 'loading', tab: null, prepared: null, report: null, progress: null, error: null, masterProfile: null, designSpec: null };
 let root: HTMLElement | null = null;
 let listenerAttached = false;
 
@@ -64,7 +66,7 @@ function paint(): void {
       renderDetect(root, state.tab, { onPrepare: handlePrepare, onCheckPage: handleCheckPage, onBack: () => navigate('main') });
       return;
     case 'review':
-      renderReview(root, state.prepared!, {
+      renderReview(root, state.prepared!, state.masterProfile!, state.designSpec!, {
         onFill: handleFill,
         onRegenerate: handleRegenerate,
         onBack: () => navigate('main'),
@@ -157,7 +159,7 @@ async function hydrateFromCache(url: string): Promise<void> {
 
 export async function mountApply(rootEl: HTMLElement): Promise<void> {
   root = rootEl;
-  state = { sub: 'loading', tab: null, prepared: null, report: null, progress: null, error: null };
+  state = { sub: 'loading', tab: null, prepared: null, report: null, progress: null, error: null, masterProfile: null, designSpec: null };
   if (!listenerAttached) {
     chrome.runtime.onMessage.addListener((msg) => { onBroadcast(msg); });
     listenerAttached = true;
@@ -166,6 +168,8 @@ export async function mountApply(rootEl: HTMLElement): Promise<void> {
     // Profile/api-key still required.
     const profile = await send<StoredProfile>({ type: 'getProfile' });
     if (!profile) { setError('Finish setup first (no master profile saved).'); return; }
+    state.masterProfile = profile.masterProfile;
+    state.designSpec = profile.designSpec;
     const tab = await send<TabState>({ type: 'getTabState' });
     state.tab = tab;
     if (tab.kind === 'known-ats' && tab.hasForm) await hydrateFromCache(tab.url);

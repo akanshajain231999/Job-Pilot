@@ -6,7 +6,7 @@
 import { buildResumeHtml } from '../../shared/resume-template';
 import { escapeHtml } from '../../shared/inline-markup';
 import type { PreparedJob } from '../../shared/apply-types';
-import type { TailoredResume, ValueEntry } from '../../shared/types';
+import type { TailoredResume, ValueEntry, MasterProfile, DesignSpec } from '../../shared/types';
 
 export type ReviewHandlers = {
   onFill: () => void;
@@ -23,7 +23,7 @@ function answerPillHtml(entry: ValueEntry): string {
   return '<span class="pill ok">auto</span>';
 }
 
-export function renderReview(root: HTMLElement, prepared: PreparedJob, h: ReviewHandlers): void {
+export function renderReview(root: HTMLElement, prepared: PreparedJob, masterProfile: MasterProfile, designSpec: DesignSpec, h: ReviewHandlers): void {
   let tailored: TailoredResume = prepared.tailored;
   let letterText = prepared.letterText;
   const valueMap = { ...prepared.valueMap };
@@ -43,8 +43,9 @@ export function renderReview(root: HTMLElement, prepared: PreparedJob, h: Review
     const inputId = `ans_${btoa(f.selector).replace(/=/g, '')}`;
     const inputType = f.type === 'textarea' ? 'textarea' : 'input';
     const valueAttr = inputType === 'input' ? `value="${escapeHtml(entry.value)}"` : '';
-    const inner = inputType === 'textarea' ? `<textarea id="${inputId}" data-edit="form.${f.selector}" rows="3">${escapeHtml(entry.value)}</textarea>`
-                                            : `<input id="${inputId}" data-edit="form.${f.selector}" ${valueAttr} />`;
+    const dataEdit = `form.${escapeHtml(f.selector)}`;
+    const inner = inputType === 'textarea' ? `<textarea id="${inputId}" data-edit="${dataEdit}" rows="3">${escapeHtml(entry.value)}</textarea>`
+                                            : `<input id="${inputId}" data-edit="${dataEdit}" ${valueAttr} />`;
     return `<div class="answer ${entry.flagged ? 'flag' : ''}">
       <div class="q">${answerPillHtml(entry)} ${escapeHtml(f.label || f.name)}</div>
       ${inner}
@@ -88,12 +89,7 @@ export function renderReview(root: HTMLElement, prepared: PreparedJob, h: Review
 
   function updatePreview(): void {
     const iframe = el<HTMLIFrameElement>('preview');
-    // We don't have designSpec here — pass an empty default; the renderer uses sensible fallbacks.
-    iframe.srcdoc = buildResumeHtml(
-      { contact: { name: '', email: '', phone: '', city: '', state: '', country: '' }, links: { linkedin: '', github: '', website: '' }, summary: '', experience: [], education: [], skills: [], projects: [], certifications: [] },
-      tailored,
-      { columns: 1, sectionOrder: ['summary','skills','experience'], fonts: { heading: 'serif', body: 'serif' }, sizes: { name: 22, heading: 13, body: 10 }, accentColor: '#1a4f8a', margins: '0.55in' },
-    );
+    iframe.srcdoc = buildResumeHtml(masterProfile, tailored, designSpec);
   }
   updatePreview();
 
