@@ -1,24 +1,59 @@
 // Prompt Claude to answer the custom (non-canonical, non-sensitive) application
-// questions from the profile + JD. Returns JSON keyed by selector. Select/radio
-// answers must be one of the provided option values.
+// questions from the profile + JD. Returns JSON keyed by selector.
+//
+// For select/radio fields we send BOTH option value and label so the model can
+// reason over human-readable options (Greenhouse uses opaque numeric IDs as
+// values), then we hand the chosen value back — coerceOption case-insensitively
+// rescues label-matches if the model returns a label instead.
 
 import type { MasterProfile } from './types';
 import type { FormFieldSchema } from './form-types';
+
+const TYPE_FORMAT_RULES = [
+  '- type "number": answer with digits only — e.g. "5", NOT "5 years". Use the profile\'s actual numeric value (years of experience, etc.). If unsure, confidence 0.',
+  '- type "date": answer in YYYY-MM-DD format. If only a year is known, use YYYY-01-01.',
+  '- type "url": answer with a complete URL beginning with https://.',
+  '- type "tel"/"email"/"text": one short phrase, no surrounding prose.',
+  '- type "textarea": grounded in the profile + JD. For "why this company / role / our mission" questions, write 2-3 short paragraphs (blank line between). For factual short-answer textareas, 1-3 sentences. Never write filler like "N/A" or "see resume" — return "" with confidence 0 instead.',
+  '- type "select"/"radio": return the OPTION VALUE that matches the best option for this candidate. Match by the option LABEL, not the value — values may be opaque IDs. Never return a value that is not in the options list.',
+  '- type "checkbox": "true" if the candidate satisfies the condition, "false" if not.',
+].join('\n');
 
 export function customQuestionsPrompt(profile: MasterProfile, jdText: string, questions: FormFieldSchema[]): string {
   const qs = questions.map((q) => ({
     selector: q.selector,
     question: q.label,
     type: q.type,
-    options: q.options?.map((o) => o.value) ?? undefined,
+    required: q.required,
+    options: q.options?.map((o) => ({ value: o.value, label: o.label })) ?? undefined,
   }));
+  const profileView = {
+    name: profile.contact.name,
+    location: [profile.contact.city, profile.contact.state, profile.contact.country].filter(Boolean).join(', '),
+    summary: profile.summary,
+    skills: profile.skills,
+    experience: profile.experience,
+    education: profile.education,
+    projects: profile.projects,
+    certifications: profile.certifications,
+    links: profile.links,
+  };
   return [
-    'You are filling a job application for the candidate. Using ONLY the candidate profile and the job description, answer each question truthfully and concisely.',
-    'Rules: never invent facts not supported by the profile. For select/radio questions, the answer MUST be exactly one of the given option values. If you cannot answer from the profile, set confidence to 0 and answer "".',
+    'You are filling a job application for the candidate below. Answer each question truthfully, grounded ONLY in the candidate profile and (where relevant) the job description.',
     '',
-    'Return ONLY JSON: { "answers": [ { "selector": string, "answer": string, "confidence": number /*0..1*/ } ] }',
+    'Output format — return ONLY JSON, no prose or code fences:',
+    '{ "answers": [ { "selector": "<verbatim from input>", "answer": "<see type rules>", "confidence": <0..1> } ] }',
     '',
-    `CANDIDATE PROFILE:\n${JSON.stringify({ summary: profile.summary, experience: profile.experience, skills: profile.skills, education: profile.education }, null, 2)}`,
+    'GENERAL RULES:',
+    '- Never invent facts not supported by the profile (no fake degrees, employers, dates, numbers).',
+    '- If the profile doesn\'t support an answer, return answer "" with confidence 0. Do NOT guess.',
+    '- "confidence" reflects how directly the profile/JD answers the question. 0.9+ for explicitly stated facts, 0.4–0.7 for reasonable inferences, 0 for unsupported.',
+    '- Treat questions about the COMPANY/role specifically (e.g., "why do you want to work here") as JD-grounded — reference what the JD says, then connect to the candidate\'s real experience.',
+    '',
+    'PER-TYPE FORMAT (very important — the form WILL reject malformed answers):',
+    TYPE_FORMAT_RULES,
+    '',
+    `CANDIDATE PROFILE:\n${JSON.stringify(profileView, null, 2)}`,
     '',
     `JOB DESCRIPTION:\n${jdText.slice(0, 6000)}`,
     '',
