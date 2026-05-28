@@ -12,6 +12,20 @@ export type MasterProfile = {
   skills: string[];
   projects: { name: string; description: string; link: string }[];
   certifications: string[];
+  // Stored answers the user provides upfront. Each is an empty string when the
+  // user skipped it. The mapper fills these into matching form fields with a
+  // 'review' flag so the user always reviews EEO answers before Fill.
+  demographics: {
+    gender: string;
+    hispanicLatino: string;
+    race: string;
+    veteranStatus: string;
+    disabilityStatus: string;
+  };
+  workAuth: {
+    authorizedToWork: string;     // "Yes" / "No" / ""
+    requiresSponsorship: string;  // "Yes" / "No" / ""
+  };
 };
 
 export type DesignSpec = {
@@ -80,6 +94,8 @@ export function emptyProfile(): MasterProfile {
     contact: { name: '', email: '', phone: '', city: '', state: '', country: '' },
     links: { linkedin: '', github: '', website: '' },
     summary: '', experience: [], education: [], skills: [], projects: [], certifications: [],
+    demographics: { gender: '', hispanicLatino: '', race: '', veteranStatus: '', disabilityStatus: '' },
+    workAuth: { authorizedToWork: '', requiresSponsorship: '' },
   };
 }
 

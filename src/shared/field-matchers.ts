@@ -1,8 +1,18 @@
-// Pure classification of a form field into a canonical profile field or a
-// "sensitive" bucket (EEO/demographic/salary, which we deliberately leave blank).
-// No DOM, no values — value resolution lives in form-mapper.
+// Pure classification of a form field into a canonical profile field, a
+// demographic field (filled from the user's stored answer with a 'review'
+// flag), or a "sensitive" bucket (currently salary, left blank). No DOM, no
+// values — value resolution lives in form-mapper.
 
 import type { FormFieldSchema, CanonicalField } from './form-types';
+
+export type DemographicField =
+  | 'gender'
+  | 'hispanicLatino'
+  | 'race'
+  | 'veteranStatus'
+  | 'disabilityStatus'
+  | 'authorizedToWork'
+  | 'requiresSponsorship';
 
 const hay = (f: FormFieldSchema) => `${f.label} ${f.name}`.toLowerCase();
 
@@ -28,11 +38,31 @@ const CANONICAL_RULES: { canonical: CanonicalField; test: (s: string) => boolean
       (/\bname\b/.test(s) && !NAME_QUALIFIER.test(s)) },
 ];
 
-const SENSITIVE = /gender|\bsex\b|\brace\b|ethnic|hispanic|latino|veteran|disab|sexual orientation|salary|compensation expectation|expected (pay|salary|comp(?:ensation)?)\b|desired salary/;
+// Salary-only catch — demographic patterns moved to DEMOGRAPHIC_RULES below so
+// they can be filled from the user's stored profile answers.
+const SENSITIVE = /salary|compensation expectation|expected (pay|salary|comp(?:ensation)?)\b|desired salary/;
+
+// Order matters: more specific patterns first (sponsorship before generic work
+// auth; protected-veteran wording before generic veteran).
+const DEMOGRAPHIC_RULES: { kind: DemographicField; test: (s: string) => boolean }[] = [
+  { kind: 'requiresSponsorship', test: (s) => /sponsor|visa|work permit|h-?1b/.test(s) },
+  { kind: 'authorizedToWork',    test: (s) => /authoriz(e|ed) to work|legally (allowed|authorized)|eligible to work/.test(s) },
+  { kind: 'hispanicLatino',      test: (s) => /hispanic|latino|latina|latinx/.test(s) },
+  { kind: 'race',                test: (s) => /\brace\b|ethnic/.test(s) },
+  { kind: 'gender',              test: (s) => /gender|\bsex\b/.test(s) },
+  { kind: 'veteranStatus',       test: (s) => /veteran/.test(s) },
+  { kind: 'disabilityStatus',    test: (s) => /disab/.test(s) },
+];
 
 export function matchCanonical(field: FormFieldSchema): CanonicalField | null {
   const s = hay(field);
   for (const r of CANONICAL_RULES) if (r.test(s)) return r.canonical;
+  return null;
+}
+
+export function matchDemographic(field: FormFieldSchema): DemographicField | null {
+  const s = hay(field);
+  for (const r of DEMOGRAPHIC_RULES) if (r.test(s)) return r.kind;
   return null;
 }
 

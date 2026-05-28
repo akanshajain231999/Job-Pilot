@@ -33,5 +33,9 @@ Rules:
 - "designSpec" is your best-effort reading of the resume's visual layout:
   number of columns, the order sections appear in, approximate font family,
   font sizes in points, the dominant accent color as a hex string, and page margins.
-- Keep bullets verbatim where possible; do not summarize them away.`;
+- Keep bullets verbatim where possible; do not summarize them away.
+- For "links", scan the entire resume (header, footer, contact line, anywhere)
+  for URLs. Capture LinkedIn (linkedin.com/in/...), GitHub (github.com/...),
+  and a personal website/portfolio URL. Strip leading "https://" only if the
+  resume itself omits it; otherwise preserve as written.`;
 }

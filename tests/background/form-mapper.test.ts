@@ -17,6 +17,8 @@ const profile: MasterProfile = {
   contact: { name: 'Akansha Jain', email: 'a@x.com', phone: '+1 555', city: 'San Jose', state: 'CA', country: 'USA' },
   links: { linkedin: 'linkedin.com/in/akansha', github: '', website: '' },
   summary: 's', experience: [], education: [], skills: ['Python'], projects: [], certifications: [],
+  demographics: { gender: 'Female', hispanicLatino: 'No', race: 'Asian', veteranStatus: '', disabilityStatus: '' },
+  workAuth: { authorizedToWork: 'Yes', requiresSponsorship: 'No' },
 };
 const artifact: JobArtifact = {
   jobUrl: 'u', jobTitle: 't', jdText: 'We need Python.', tailored: { summary: '', experience: [], skills: [] },
@@ -45,13 +47,26 @@ describe('mapFields', () => {
     expect(vm['#email']!.value).toBe('a@x.com');
     expect(vm['#linkedin']!.value).toBe('linkedin.com/in/akansha');
   });
-  it('leaves sensitive fields blank + flagged', () => {
-    expect(vm['#gender']).toEqual({ value: '', source: 'profile', flagged: 'sensitive' });
+  it('fills demographic fields from profile with review flag (coerced to form option)', () => {
+    expect(vm['#gender']).toEqual({ value: 'Female', source: 'profile', flagged: 'review' });
   });
-  it('uses AI answers, constrained to options, with confidence flags', () => {
-    expect(vm['[name="auth_radio"]']).toMatchObject({ value: 'yes', source: 'ai', confidence: 0.9 });
-    expect(vm['[name="auth_radio"]']!.flagged).toBeUndefined();
+  it('fills work auth from profile with review flag (yes/no constrained)', () => {
+    expect(vm['[name="auth_radio"]']).toEqual({ value: 'yes', source: 'profile', flagged: 'review' });
+  });
+  it('uses AI answers for non-demographic custom questions, with confidence flags', () => {
     expect(vm['#years_python']).toMatchObject({ value: '5', source: 'ai', flagged: 'review' }); // 0.4 < 0.7
     expect(vm['#custom_42']!.value).toContain('mission');
+  });
+});
+
+describe('mapFields with no demographic answers stored', () => {
+  it('leaves the matched demographic field blank with sensitive flag', async () => {
+    const blankProfile: MasterProfile = {
+      ...profile,
+      demographics: { gender: '', hispanicLatino: '', race: '', veteranStatus: '', disabilityStatus: '' },
+      workAuth: { authorizedToWork: '', requiresSponsorship: '' },
+    };
+    const vm = await mapFields(schema, blankProfile, artifact, 'key');
+    expect(vm['#gender']).toEqual({ value: '', source: 'profile', flagged: 'sensitive' });
   });
 });

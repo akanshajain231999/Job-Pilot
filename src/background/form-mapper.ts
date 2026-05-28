@@ -5,13 +5,26 @@
 
 import { callClaudeJson } from './anthropic-client';
 import { customQuestionsPrompt } from '../shared/answer-prompts';
-import { matchCanonical, isSensitive } from '../shared/field-matchers';
+import { matchCanonical, matchDemographic, isSensitive } from '../shared/field-matchers';
+import type { DemographicField } from '../shared/field-matchers';
 import { createLogger } from '../shared/logger';
 import type { MasterProfile, JobArtifact, CanonicalField } from '../shared/types';
 import type { FormSchema, FormFieldSchema, ValueMap } from '../shared/types';
 
 const log = createLogger('mapper');
 const CONFIDENCE_FLOOR = 0.7;
+
+function demographicValue(d: DemographicField, profile: MasterProfile): string {
+  switch (d) {
+    case 'gender':              return profile.demographics.gender;
+    case 'hispanicLatino':      return profile.demographics.hispanicLatino;
+    case 'race':                return profile.demographics.race;
+    case 'veteranStatus':       return profile.demographics.veteranStatus;
+    case 'disabilityStatus':    return profile.demographics.disabilityStatus;
+    case 'authorizedToWork':    return profile.workAuth.authorizedToWork;
+    case 'requiresSponsorship': return profile.workAuth.requiresSponsorship;
+  }
+}
 
 function canonicalValue(c: CanonicalField, profile: MasterProfile, artifact: JobArtifact): string {
   const nameParts = profile.contact.name.trim().split(/\s+/);
@@ -52,6 +65,17 @@ export async function mapFields(
 
   for (const field of schema.fields) {
     if (isSensitive(field)) { valueMap[field.selector] = { value: '', source: 'profile', flagged: 'sensitive' }; continue; }
+    const d = matchDemographic(field);
+    if (d) {
+      const raw = demographicValue(d, profile);
+      if (!raw) { valueMap[field.selector] = { value: '', source: 'profile', flagged: 'sensitive' }; continue; }
+      // Coerce to a real form option when one is offered; review-pill always.
+      const { value, ok } = coerceOption(field, raw);
+      valueMap[field.selector] = ok && value
+        ? { value, source: 'profile', flagged: 'review' }
+        : { value: '', source: 'profile', flagged: 'review' };
+      continue;
+    }
     const c = matchCanonical(field);
     if (c) {
       const value = canonicalValue(c, profile, artifact);
