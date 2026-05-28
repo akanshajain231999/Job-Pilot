@@ -1,6 +1,8 @@
 // Self-contained: injected via executeScript({ func: readForm }). No imports.
 // Walks the application form's controls into a FormSchema. Radio/checkbox groups
 // collapse to one entry per name. File inputs are split out for the attach step.
+// Hidden/submit/button/reset/image inputs are skipped entirely so CSRF tokens
+// and UI controls never appear in the fillable schema.
 // The return type mirrors src/shared/form-types.ts (kept in sync by hand).
 
 export function readForm(): {
@@ -8,12 +10,32 @@ export function readForm(): {
   fields: { selector: string; label: string; name: string; type: string; options?: { value: string; label: string }[]; required: boolean }[];
   fileInputs: { selector: string; label: string; accept: string }[];
 } {
-  // Polyfill CSS.escape for environments (e.g. jsdom) that don't implement it.
-  // In real browsers CSS.escape is always present; this guard is test-env only.
-  const cssEscape: (s: string) => string =
-    typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
-      ? (s) => cssEscape(s)
-      : (s) => s.replace(/([^\w-])/g, '\\$1');
+  // CSS.escape exists in real browsers; jsdom 24 has no CSS global.
+  // Function-declaration form so the fast path is NOT self-referential.
+  function cssEscape(s: string): string {
+    if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') return CSS.escape(s);
+    let out = s.replace(/([^\w-])/g, '\\$1');
+    if (/^\d/.test(s)) out = '\\3' + out[0] + ' ' + out.slice(1);
+    return out;
+  }
+
+  // Parent-scoped unique CSS path up to the nearest id (or root). Used whenever
+  // an element has no id and no unique [name] — the bare ":nth-of-type" trick is
+  // parent-scoped, so the index must come from the parent's same-tag children.
+  function uniquePath(el: Element): string {
+    const parts: string[] = [];
+    let cur: Element | null = el;
+    while (cur && cur.parentElement && cur !== document.documentElement) {
+      if (cur.id) { parts.unshift(`#${cssEscape(cur.id)}`); break; }
+      const parentEl: Element = cur.parentElement;
+      const tag = cur.tagName;
+      const sameTag = Array.from(parentEl.children).filter((c) => c.tagName === tag);
+      const idx = sameTag.indexOf(cur);
+      parts.unshift(`${tag.toLowerCase()}:nth-of-type(${idx + 1})`);
+      cur = parentEl;
+    }
+    return parts.join(' > ');
+  }
 
   const sel = (el: Element): string => {
     if (el.id) return `#${cssEscape(el.id)}`;
@@ -21,14 +43,12 @@ export function readForm(): {
     if (name) {
       const same = Array.from(document.querySelectorAll(`[name="${cssEscape(name)}"]`));
       if (same.length === 1) return `[name="${cssEscape(name)}"]`;
-      const idx = same.indexOf(el);
-      return `[name="${cssEscape(name)}"]:nth-of-type(${idx + 1})`;
     }
-    const tag = el.tagName.toLowerCase();
-    const peers = Array.from(document.querySelectorAll(tag));
-    return `${tag}:nth-of-type(${peers.indexOf(el) + 1})`;
+    return uniquePath(el);
   };
 
+  // For non-grouped controls. Radio/checkbox groups use groupLabel() so a
+  // per-option wrapping <label> doesn't shadow the fieldset legend.
   const labelFor = (el: Element): string => {
     const id = el.id;
     if (id) {
@@ -44,6 +64,17 @@ export function readForm(): {
     if (legend?.textContent) return legend.textContent.trim();
     const ph = el.getAttribute('placeholder');
     return ph ? ph.trim() : (el.getAttribute('name') || '');
+  };
+
+  // Group label: prefer the fieldset legend (or its aria-label) so we don't
+  // accidentally return the first option's wrapping-label text ("Yes" / "No").
+  const groupLabel = (el: Element): string => {
+    const fs = el.closest('fieldset');
+    const legend = fs?.querySelector('legend');
+    if (legend?.textContent) return legend.textContent.trim();
+    const fsAria = fs?.getAttribute('aria-label');
+    if (fsAria) return fsAria.trim();
+    return labelFor(el);
   };
 
   const typeOf = (el: Element): string => {
@@ -62,8 +93,13 @@ export function readForm(): {
   const fields: ReturnType<typeof readForm>['fields'] = [];
   const fileInputs: ReturnType<typeof readForm>['fileInputs'] = [];
   const seenRadioName = new Set<string>();
+  const SKIP_INPUT_TYPES = new Set(['hidden', 'submit', 'button', 'reset', 'image']);
 
   for (const el of controls) {
+    if (el.tagName === 'INPUT') {
+      const rawType = (el.getAttribute('type') || 'text').toLowerCase();
+      if (SKIP_INPUT_TYPES.has(rawType)) continue;
+    }
     const type = typeOf(el);
     if (type === 'file') {
       fileInputs.push({ selector: sel(el), label: labelFor(el), accept: el.getAttribute('accept') || '' });
@@ -75,7 +111,7 @@ export function readForm(): {
       seenRadioName.add(name);
       const group = Array.from(root.querySelectorAll(`[name="${cssEscape(name)}"]`)) as HTMLInputElement[];
       const options = group.map((g) => ({ value: g.value, label: (g.closest('label')?.textContent || g.value).trim() }));
-      fields.push({ selector: `[name="${cssEscape(name)}"]`, label: labelFor(el), name, type, options, required: group.some((g) => g.required) });
+      fields.push({ selector: `[name="${cssEscape(name)}"]`, label: groupLabel(el), name, type, options, required: group.some((g) => g.required) });
       continue;
     }
     const f: typeof fields[number] = {

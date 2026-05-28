@@ -1,16 +1,18 @@
 // @vitest-environment jsdom
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readForm } from '../../src/content/read-form';
 
-beforeEach(() => {
+const loadGreenhouse = () => {
   document.documentElement.innerHTML = readFileSync(
     join(process.cwd(), 'tests/fixtures/forms/greenhouse-application.html'), 'utf8',
   );
-});
+};
 
 describe('readForm (Greenhouse fixture)', () => {
+  beforeEach(loadGreenhouse);
+
   it('extracts non-file fields with labels + types', () => {
     const { fields } = readForm();
     const by = (name: string) => fields.find((f) => f.name.includes(name) || f.selector.includes(name));
@@ -33,5 +35,47 @@ describe('readForm (Greenhouse fixture)', () => {
     const { fields, fileInputs } = readForm();
     expect(fields.some((f) => f.type === 'file')).toBe(false);
     expect(fileInputs.some((fi) => fi.selector.includes('resume'))).toBe(true);
+  });
+  it('uses the fieldset legend (not the per-option label) as the radio group label', () => {
+    const { fields } = readForm();
+    const auth = fields.find((f) => f.name === 'auth_radio');
+    expect(auth?.label).toBe('Are you authorized to work in the US?');
+  });
+});
+
+describe('readForm (defensive cases)', () => {
+  afterEach(() => { delete (globalThis as { CSS?: unknown }).CSS; });
+
+  it('skips hidden/submit/button/reset inputs (no CSRF leak)', () => {
+    document.documentElement.innerHTML = `<form id="application_form">
+      <input type="hidden" name="csrf" value="x" />
+      <input type="submit" value="Apply" />
+      <input type="reset" value="Reset" />
+      <input type="text" id="visible" name="visible" />
+    </form>`;
+    const { fields } = readForm();
+    expect(fields.find((f) => f.name === 'csrf')).toBeUndefined();
+    expect(fields.find((f) => f.type === 'unknown')).toBeUndefined();
+    expect(fields.find((f) => f.selector === '#visible')).toBeDefined();
+  });
+
+  it('does not recurse infinitely when CSS.escape is defined (Chrome path)', () => {
+    (globalThis as { CSS?: unknown }).CSS = { escape: (s: string) => s };
+    document.documentElement.innerHTML = `<form id="application_form"><input id="x" name="x" /></form>`;
+    expect(() => readForm()).not.toThrow();
+  });
+
+  it('generates round-trippable selectors for duplicate-named inputs in different parents', () => {
+    document.documentElement.innerHTML = `<form id="application_form">
+      <div><input type="text" name="dup" value="a" /></div>
+      <div><input type="text" name="dup" value="b" /></div>
+    </form>`;
+    const { fields } = readForm();
+    const dups = fields.filter((f) => f.name === 'dup');
+    expect(dups).toHaveLength(2);
+    for (const f of dups) {
+      const found = document.querySelectorAll(f.selector);
+      expect(found.length).toBe(1);
+    }
   });
 });
