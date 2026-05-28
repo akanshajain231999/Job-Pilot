@@ -132,7 +132,9 @@ function onBroadcast(msg: unknown): void {
     state.progress = null;
     // If a known-ats with form is detected and we have a saved artifact for that URL, jump to review.
     if (event.state.kind === 'known-ats' && event.state.hasForm) {
-      void hydrateFromCache(event.state.url).then(() => paint());
+      void hydrateFromCache(event.state.url)
+        .then(() => paint())
+        .catch((e) => setError(String((e as Error).message)));
       return;
     }
     state.sub = 'detect'; paint();
