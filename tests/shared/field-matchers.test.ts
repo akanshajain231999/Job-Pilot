@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { matchCanonical, isSensitive } from '../../src/shared/field-matchers';
+import { matchCanonical, matchDemographic, isSensitive } from '../../src/shared/field-matchers';
 import type { FormFieldSchema } from '../../src/shared/form-types';
 
 const f = (label: string, name: string, type: FormFieldSchema['type'] = 'text'): FormFieldSchema =>
@@ -27,18 +27,34 @@ describe('matchCanonical', () => {
 });
 
 describe('isSensitive', () => {
-  it('flags EEO + salary, not normal fields', () => {
-    expect(isSensitive(f('Gender', 'candidate_demographic[gender]', 'select'))).toBe(true);
+  it('flags salary fields, NOT EEO (EEO moved to matchDemographic)', () => {
     expect(isSensitive(f('Desired salary', 'salary'))).toBe(true);
+    expect(isSensitive(f('Expected compensation', 'expected_comp'))).toBe(true);
     expect(isSensitive(f('Email', 'email'))).toBe(false);
-    expect(isSensitive(f('Are you authorized to work in the US?', 'auth_radio', 'radio'))).toBe(false);
-  });
-  it('does not false-positive on embrace', () => {
-    expect(isSensitive(f('What makes you embrace our mission?', 'embrace_q', 'textarea'))).toBe(false);
+    expect(isSensitive(f('Gender', 'candidate_demographic[gender]', 'select'))).toBe(false);
   });
   it('does not false-positive on "expected completion" / "expected compliance"', () => {
     expect(isSensitive(f('Expected completion date', 'expected_completion'))).toBe(false);
     expect(isSensitive(f('Expected compliance review', 'expected_compliance'))).toBe(false);
-    expect(isSensitive(f('Expected compensation', 'expected_comp'))).toBe(true);
+  });
+});
+
+describe('matchDemographic', () => {
+  it('classifies the standard EEO + work-auth questions', () => {
+    expect(matchDemographic(f('Gender', 'candidate_demographic[gender]', 'select'))).toBe('gender');
+    expect(matchDemographic(f('Are you Hispanic or Latino?', 'hispanic_q', 'select'))).toBe('hispanicLatino');
+    expect(matchDemographic(f('Race / Ethnicity', 'race', 'select'))).toBe('race');
+    expect(matchDemographic(f('Veteran status', 'veteran', 'select'))).toBe('veteranStatus');
+    expect(matchDemographic(f('Disability status', 'disability', 'select'))).toBe('disabilityStatus');
+    expect(matchDemographic(f('Are you authorized to work in the US?', 'auth', 'radio'))).toBe('authorizedToWork');
+    expect(matchDemographic(f('Will you require visa sponsorship?', 'sponsor', 'radio'))).toBe('requiresSponsorship');
+  });
+  it('does not match unrelated questions', () => {
+    expect(matchDemographic(f('Email', 'email'))).toBeNull();
+    expect(matchDemographic(f('Why do you want to work here?', 'custom_42', 'textarea'))).toBeNull();
+    expect(matchDemographic(f('What makes you embrace our mission?', 'embrace_q', 'textarea'))).toBeNull();
+  });
+  it('prefers sponsorship over generic work auth when both keywords appear', () => {
+    expect(matchDemographic(f('Do you require visa sponsorship to work?', 'sponsor_work', 'radio'))).toBe('requiresSponsorship');
   });
 });
