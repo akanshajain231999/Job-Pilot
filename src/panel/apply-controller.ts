@@ -1,0 +1,177 @@
+// SP4 apply-flow controller. Owns the apply sub-view state (detect|review|report),
+// subscribes to background ApplyBroadcasts (tab-state, prepare-progress,
+// fill-progress), and renders one of the three apply views.
+//
+// Apply views (Tasks 7-9) are pure renderers: they get the controller's current
+// state + a handlers object and render into a root element. The controller is
+// the only place that talks to the background.
+
+import { send, navigate } from './app';
+import { renderDetect } from './views/apply-detect';
+import { renderReview } from './views/apply-review';
+import { renderReport } from './views/apply-report';
+import { createLogger } from '../shared/logger';
+import type { TabState, PreparedJob, ApplyBroadcast, FillNowResult } from '../shared/apply-types';
+import type { FillReport, StoredProfile } from '../shared/types';
+
+const log = createLogger('apply-ctl');
+
+type SubView = 'detect' | 'review' | 'report' | 'loading';
+
+type State = {
+  sub: SubView;
+  tab: TabState | null;
+  prepared: PreparedJob | null;
+  report: FillReport | null;
+  progress: string | null;       // human label like "tailoring resume…"
+  error: string | null;
+};
+
+const PROGRESS_LABELS: Record<string, string> = {
+  jd: 'Reading the job description…',
+  tailor: 'Tailoring your resume…',
+  cover: 'Writing the cover letter…',
+  'read-form': 'Reading the application form…',
+  map: 'Drafting form answers…',
+  'render-pdfs': 'Rendering PDFs…',
+  fill: 'Filling the page…',
+};
+
+let state: State = { sub: 'loading', tab: null, prepared: null, report: null, progress: null, error: null };
+let root: HTMLElement | null = null;
+let listenerAttached = false;
+
+function paint(): void {
+  if (!root) return;
+  root.innerHTML = '';
+  if (state.error) {
+    const p = document.createElement('p');
+    p.className = 'error'; p.textContent = state.error;
+    root.appendChild(p);
+  }
+  if (state.progress) {
+    const p = document.createElement('p');
+    p.className = 'spinner'; p.textContent = state.progress;
+    root.appendChild(p);
+    return;
+  }
+  switch (state.sub) {
+    case 'loading': {
+      const p = document.createElement('p'); p.className = 'spinner'; p.textContent = 'Loading…';
+      root.appendChild(p); return;
+    }
+    case 'detect':
+      renderDetect(root, state.tab, { onPrepare: handlePrepare, onCheckPage: handleCheckPage, onBack: () => navigate('main') });
+      return;
+    case 'review':
+      renderReview(root, state.prepared!, {
+        onFill: handleFill,
+        onRegenerate: handleRegenerate,
+        onBack: () => navigate('main'),
+        onChange: (patch: Partial<PreparedJob>) => { state.prepared = { ...state.prepared!, ...patch } as PreparedJob; },
+        onEdit: (path: string) => { state.prepared = { ...state.prepared!, edits: { ...state.prepared!.edits, [path]: true } } as PreparedJob; },
+      });
+      return;
+    case 'report':
+      renderReport(root, state.report!, { onReopen: () => { state.sub = 'review'; paint(); } });
+      return;
+  }
+}
+
+function setError(msg: string): void { state.error = msg; state.progress = null; paint(); }
+function setProgress(msg: string | null): void { state.progress = msg; state.error = null; paint(); }
+
+async function handlePrepare(): Promise<void> {
+  if (state.tab?.kind !== 'known-ats') return;
+  setProgress('Preparing application…');
+  try {
+    const prepared = await send<PreparedJob>({ type: 'prepareApplication', tabId: state.tab.tabId, url: state.tab.url });
+    state.prepared = prepared; state.sub = 'review'; setProgress(null);
+  } catch (e) { setError(String((e as Error).message)); }
+}
+
+async function handleRegenerate(): Promise<void> {
+  if (!state.prepared) return;
+  setProgress('Regenerating…');
+  try {
+    const next = await send<PreparedJob>({ type: 'regeneratePreparation', prior: state.prepared });
+    state.prepared = next; setProgress(null);
+  } catch (e) { setError(String((e as Error).message)); }
+}
+
+async function handleFill(): Promise<void> {
+  if (!state.prepared || state.tab?.kind !== 'known-ats') return;
+  setProgress('Filling the page…');
+  try {
+    const { artifact, report } = await send<FillNowResult>({ type: 'fillNow', tabId: state.tab.tabId, url: state.tab.url, prior: state.prepared });
+    state.prepared = artifact; state.report = report; state.sub = 'report'; setProgress(null);
+  } catch (e) { setError(String((e as Error).message)); }
+}
+
+async function handleCheckPage(): Promise<void> {
+  // Panel context counts as a user gesture for chrome.permissions.request.
+  const tab = state.tab;
+  if (!tab || tab.kind === 'unknown') return;
+  const url = (tab as { url?: string }).url;
+  if (!url) return;
+  try {
+    const origin = new URL(url).origin + '/*';
+    const granted = await chrome.permissions.request({ origins: [origin] });
+    if (!granted) { setError('Permission to read this site was denied.'); return; }
+    // bg's chrome.permissions.onAdded re-runs evaluateTab and will broadcast a new TabState.
+    setProgress('Checking this page…');
+  } catch (e) { setError(String((e as Error).message)); }
+}
+
+function onBroadcast(msg: unknown): void {
+  if ((msg as ApplyBroadcast | undefined)?.kind !== 'apply-event') return;
+  const event = (msg as ApplyBroadcast).event;
+  if (event.kind === 'tab-state') {
+    state.tab = event.state;
+    state.error = null;
+    state.progress = null;
+    // If a known-ats with form is detected and we have a saved artifact for that URL, jump to review.
+    if (event.state.kind === 'known-ats' && event.state.hasForm) {
+      void hydrateFromCache(event.state.url).then(() => paint());
+      return;
+    }
+    state.sub = 'detect'; paint();
+  } else if (event.kind === 'prepare-progress') {
+    setProgress(PROGRESS_LABELS[event.step] ?? 'Working…');
+  } else if (event.kind === 'fill-progress') {
+    setProgress(PROGRESS_LABELS[event.step] ?? 'Working…');
+  }
+}
+
+async function hydrateFromCache(url: string): Promise<void> {
+  const saved = await send<PreparedJob | null>({ type: 'getArtifact', jobUrl: url });
+  if (saved && (saved as PreparedJob).valueMap) {
+    state.prepared = saved as PreparedJob;
+    state.sub = 'review';
+  } else {
+    state.sub = 'detect';
+  }
+}
+
+export async function mountApply(rootEl: HTMLElement): Promise<void> {
+  root = rootEl;
+  state = { sub: 'loading', tab: null, prepared: null, report: null, progress: null, error: null };
+  if (!listenerAttached) {
+    chrome.runtime.onMessage.addListener((msg) => { onBroadcast(msg); });
+    listenerAttached = true;
+  }
+  try {
+    // Profile/api-key still required.
+    const profile = await send<StoredProfile>({ type: 'getProfile' });
+    if (!profile) { setError('Finish setup first (no master profile saved).'); return; }
+    const tab = await send<TabState>({ type: 'getTabState' });
+    state.tab = tab;
+    if (tab.kind === 'known-ats' && tab.hasForm) await hydrateFromCache(tab.url);
+    else state.sub = 'detect';
+  } catch (e) {
+    setError(String((e as Error).message));
+    return;
+  }
+  paint();
+  log.debug('apply mounted', state.sub);
+}
