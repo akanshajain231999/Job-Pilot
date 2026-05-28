@@ -8,6 +8,7 @@ import { tailorResume, writeCoverLetter } from './tailor';
 import { renderResumePdf, renderCoverPdf } from './pdf-renderer';
 import { createLogger, initDebugFromStorage } from '../shared/logger';
 import { detectInTab, fillApplicationPage } from './fill-coordinator';
+import { prepareApplication } from './apply-orchestrator';
 import './ats-state'; // side-effect: attaches tab listeners at top level
 import { getCurrentTabState } from './ats-state';
 
@@ -72,6 +73,7 @@ async function handle(msg: Message): Promise<unknown> {
       return fillApplicationPage(msg.tabId, msg.origin, masterProfile, artifact, await requireApiKey());
     }
     case 'getTabState':    return getCurrentTabState();
+    case 'prepareApplication': return prepareApplication(msg.tabId, msg.url);
     case 'getDebug':       return storage.getDebug();
     case 'setDebug':       await storage.setDebugMode(msg.on); return null;
   }

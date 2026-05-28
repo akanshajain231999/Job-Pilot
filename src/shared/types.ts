@@ -62,6 +62,7 @@ export type Message =
   | { type: 'detectForm'; tabId: number; origin: string }
   | { type: 'fillPage'; tabId: number; origin: string; jobUrl: string }
   | { type: 'getTabState' }
+  | { type: 'prepareApplication'; tabId: number; url: string }
   | { type: 'getDebug' }
   | { type: 'setDebug'; on: boolean };
 
