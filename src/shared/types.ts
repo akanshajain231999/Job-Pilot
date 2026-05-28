@@ -1,3 +1,5 @@
+import type { PreparedJob } from './apply-types';
+
 export type MasterProfile = {
   contact: {
     name: string; email: string; phone: string;
@@ -61,6 +63,10 @@ export type Message =
   | { type: 'deleteArtifact'; jobUrl: string }
   | { type: 'detectForm'; tabId: number; origin: string }
   | { type: 'fillPage'; tabId: number; origin: string; jobUrl: string }
+  | { type: 'getTabState' }
+  | { type: 'prepareApplication'; tabId: number; url: string }
+  | { type: 'regeneratePreparation'; prior: PreparedJob }
+  | { type: 'fillNow'; tabId: number; url: string; prior: PreparedJob }
   | { type: 'getDebug' }
   | { type: 'setDebug'; on: boolean };
 
