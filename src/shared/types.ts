@@ -59,6 +59,8 @@ export type Message =
   | { type: 'listArtifacts' }
   | { type: 'getArtifact'; jobUrl: string }
   | { type: 'deleteArtifact'; jobUrl: string }
+  | { type: 'detectForm'; tabId: number; origin: string }
+  | { type: 'fillPage'; tabId: number; origin: string; jobUrl: string }
   | { type: 'getDebug' }
   | { type: 'setDebug'; on: boolean };
 
@@ -83,3 +85,8 @@ export function emptyDesignSpec(): DesignSpec {
     accentColor: '#5b5bf6', margins: '0.75in',
   };
 }
+
+export type {
+  FieldType, FormFieldSchema, FileInputSchema, FormSchema,
+  CanonicalField, ValueEntry, ValueMap, FieldResult, AttachResult, FillReport,
+} from './form-types';

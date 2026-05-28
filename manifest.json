@@ -5,6 +5,7 @@
   "description": "AI-driven job application assistant — tailor your resume, write cover letters, and fill any application form.",
   "permissions": ["sidePanel", "storage", "scripting", "activeTab", "tabs", "offscreen"],
   "host_permissions": ["https://api.anthropic.com/*", "https://boards-api.greenhouse.io/*", "https://api.lever.co/*"],
+  "optional_host_permissions": ["https://*/*"],
   "background": { "service_worker": "background/index.js", "type": "module" },
   "side_panel": { "default_path": "panel/index.html" },
   "action": { "default_title": "Job Pilot", "default_icon": { "16": "icons/icon16.png", "48": "icons/icon48.png", "128": "icons/icon128.png" } },
