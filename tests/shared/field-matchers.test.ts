@@ -36,4 +36,9 @@ describe('isSensitive', () => {
   it('does not false-positive on embrace', () => {
     expect(isSensitive(f('What makes you embrace our mission?', 'embrace_q', 'textarea'))).toBe(false);
   });
+  it('does not false-positive on "expected completion" / "expected compliance"', () => {
+    expect(isSensitive(f('Expected completion date', 'expected_completion'))).toBe(false);
+    expect(isSensitive(f('Expected compliance review', 'expected_compliance'))).toBe(false);
+    expect(isSensitive(f('Expected compensation', 'expected_comp'))).toBe(true);
+  });
 });

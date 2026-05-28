@@ -28,7 +28,7 @@ const CANONICAL_RULES: { canonical: CanonicalField; test: (s: string) => boolean
       (/\bname\b/.test(s) && !NAME_QUALIFIER.test(s)) },
 ];
 
-const SENSITIVE = /gender|\bsex\b|\brace\b|ethnic|hispanic|latino|veteran|disab|sexual orientation|salary|compensation expectation|expected (pay|salary|comp)|desired salary/;
+const SENSITIVE = /gender|\bsex\b|\brace\b|ethnic|hispanic|latino|veteran|disab|sexual orientation|salary|compensation expectation|expected (pay|salary|comp(?:ensation)?)\b|desired salary/;
 
 export function matchCanonical(field: FormFieldSchema): CanonicalField | null {
   const s = hay(field);

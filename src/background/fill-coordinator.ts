@@ -46,7 +46,13 @@ export async function fillApplicationPage(
   }
   if (artifact.coverPdf) {
     const coverInput = schema.fileInputs.find((fi) => /cover/i.test(`${fi.label} ${fi.selector}`));
-    if (coverInput) attachments.push(await inject<AttachResult>(tabId, attachFile, [{ kind: 'cover', fileName: 'cover.pdf', base64: artifact.coverPdf, inputSelector: coverInput.selector }]));
+    if (coverInput) {
+      attachments.push(await inject<AttachResult>(tabId, attachFile, [{ kind: 'cover', fileName: 'cover.pdf', base64: artifact.coverPdf, inputSelector: coverInput.selector }]));
+    } else {
+      // No cover-labeled input: report manual rather than let attach.ts's generic
+      // fallback grab the resume slot and overwrite the resume PDF. Explicit > silent.
+      attachments.push({ kind: 'cover', status: 'manual', reason: 'no cover-letter file input found on this page' });
+    }
   }
 
   // Bucket the field results using the valueMap flags.
