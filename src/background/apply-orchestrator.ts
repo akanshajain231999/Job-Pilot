@@ -10,8 +10,10 @@ import { fetchJdFromActiveTab } from './jd-fetch';
 import { tailorResume, writeCoverLetter } from './tailor';
 import { mapFields } from './form-mapper';
 import { readForm } from '../content/read-form';
-import type { MasterProfile, DesignSpec, JobArtifact, FormSchema, ValueMap } from '../shared/types';
-import type { PreparedJob, ApplyBroadcast } from '../shared/apply-types';
+import { renderResumePdf, renderCoverPdf } from './pdf-renderer';
+import { fillApplicationPage } from './fill-coordinator';
+import type { MasterProfile, DesignSpec, JobArtifact, FormSchema, ValueMap, TailoredResume } from '../shared/types';
+import type { PreparedJob, ApplyBroadcast, FillNowResult, ApplyEvent } from '../shared/apply-types';
 
 const log = createLogger('apply');
 
@@ -69,4 +71,91 @@ export async function prepareApplication(tabId: number, url: string): Promise<Pr
   await artifacts.saveArtifact(prepared);
   log.debug('prepared', { jobUrl: url, formFields: formSchema.fields.length });
   return prepared;
+}
+
+function broadcastFillProgress(step: 'render-pdfs' | 'fill'): void {
+  const event: ApplyEvent = { kind: 'fill-progress', step };
+  chrome.runtime.sendMessage({ kind: 'apply-event', event }).catch(() => {});
+}
+
+// Helper: take `oldVal` if the dirty bit is set, otherwise `newVal`.
+function keepIfDirty<T>(oldVal: T, newVal: T, dirty: boolean): T {
+  return dirty ? oldVal : newVal;
+}
+
+/**
+ * Re-runs Claude (tailor + cover + map). For any field the user has edited
+ * (tracked in prior.edits), the prior value is preserved; everything else
+ * takes the fresh Claude output. JD text and form schema are reused from prior
+ * — re-fetching JD or re-reading the DOM is out of scope for v1.
+ */
+export async function regeneratePreparation(prior: PreparedJob): Promise<PreparedJob> {
+  const { masterProfile } = await requireProfile();
+  const apiKey = await requireApiKey();
+
+  broadcastProgress('tailor');
+  const tailorP = tailorResume(apiKey, masterProfile, prior.jdText);
+  broadcastProgress('cover');
+  const coverP = writeCoverLetter(apiKey, masterProfile, prior.jdText);
+
+  const [freshTailored, freshLetter] = await Promise.all([tailorP, coverP]);
+
+  // Merge tailored, respecting per-section dirty bits.
+  const mergedTailored: TailoredResume = {
+    summary: keepIfDirty(prior.tailored.summary, freshTailored.summary, !!prior.edits['resume.summary']),
+    skills:  keepIfDirty(prior.tailored.skills,  freshTailored.skills,  !!prior.edits['resume.skills']),
+    experience: prior.tailored.experience.map((priorRole, i) => {
+      const fresh = freshTailored.experience.find((r) => r.company === priorRole.company && r.title === priorRole.title) ?? priorRole;
+      return {
+        ...priorRole,
+        bullets: keepIfDirty(priorRole.bullets, fresh.bullets, !!prior.edits[`resume.experience[${i}].bullets`]),
+      };
+    }),
+  };
+
+  const mergedLetter = keepIfDirty(prior.letterText, freshLetter, !!prior.edits['cover.body']);
+
+  broadcastProgress('map');
+  const draft: JobArtifact = { ...prior, tailored: mergedTailored, letterText: mergedLetter };
+  const freshValueMap: ValueMap = await mapFields(prior.formSchema, masterProfile, draft, apiKey);
+  const mergedValueMap: ValueMap = {};
+  for (const sel of Object.keys(freshValueMap)) {
+    const dirty = !!prior.edits[`form.${sel}`];
+    mergedValueMap[sel] = dirty && prior.valueMap[sel] ? prior.valueMap[sel]! : freshValueMap[sel]!;
+  }
+
+  const next: PreparedJob = {
+    ...prior,
+    tailored: mergedTailored,
+    letterText: mergedLetter,
+    valueMap: mergedValueMap,
+    preparedAt: new Date().toISOString(),
+    // edits is preserved — the user's edits remain "dirty" against the new baseline.
+  };
+  await artifacts.saveArtifact(next);
+  return next;
+}
+
+/**
+ * Render the resume + cover PDFs from the (possibly edited) prepared job, save
+ * the artifact with rendered PDFs, then call SP3 fillApplicationPage. Returns
+ * { artifact, report }. Never clicks submit.
+ */
+export async function fillNow(tabId: number, url: string, prior: PreparedJob): Promise<FillNowResult> {
+  const { masterProfile, designSpec } = await requireProfile();
+  const apiKey = await requireApiKey();
+  const origin = new URL(url).origin + '/*';
+
+  broadcastFillProgress('render-pdfs');
+  const [resumePdf, coverPdf] = await Promise.all([
+    renderResumePdf(masterProfile, prior.tailored, designSpec),
+    renderCoverPdf(masterProfile, prior.letterText, designSpec),
+  ]);
+
+  const artifact: PreparedJob = { ...prior, resumePdf, coverPdf };
+  await artifacts.saveArtifact(artifact);
+
+  broadcastFillProgress('fill');
+  const report = await fillApplicationPage(tabId, origin, masterProfile, artifact, apiKey);
+  return { artifact, report };
 }

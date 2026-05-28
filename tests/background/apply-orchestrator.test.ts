@@ -22,6 +22,14 @@ vi.mock('../../src/background/tailor', () => ({
 vi.mock('../../src/background/form-mapper', () => ({
   mapFields: vi.fn(async () => ({ '#email': { value: 'a@x', source: 'profile' } })),
 }));
+vi.mock('../../src/background/pdf-renderer', () => ({
+  renderResumePdf: vi.fn(async () => 'base64pdf'),
+  renderCoverPdf:  vi.fn(async () => 'base64coverpdf'),
+}));
+vi.mock('../../src/background/fill-coordinator', () => ({
+  detectInTab:         vi.fn(async () => ({ isApplicationForm: true, formCount: 1 })),
+  fillApplicationPage: vi.fn(async () => ({ url: 'u', filled: [], needsReview: [], sensitive: [], unfillable: [], attachments: [] })),
+}));
 
 // Stub the chrome.scripting.executeScript path readForm goes through.
 (globalThis as any).chrome = {
