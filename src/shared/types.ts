@@ -61,6 +61,7 @@ export type Message =
   | { type: 'deleteArtifact'; jobUrl: string }
   | { type: 'detectForm'; tabId: number; origin: string }
   | { type: 'fillPage'; tabId: number; origin: string; jobUrl: string }
+  | { type: 'getTabState' }
   | { type: 'getDebug' }
   | { type: 'setDebug'; on: boolean };
 

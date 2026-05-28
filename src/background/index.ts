@@ -8,6 +8,8 @@ import { tailorResume, writeCoverLetter } from './tailor';
 import { renderResumePdf, renderCoverPdf } from './pdf-renderer';
 import { createLogger, initDebugFromStorage } from '../shared/logger';
 import { detectInTab, fillApplicationPage } from './fill-coordinator';
+import './ats-state'; // side-effect: attaches tab listeners at top level
+import { getCurrentTabState } from './ats-state';
 
 const log = createLogger('bg');
 void initDebugFromStorage();
@@ -69,6 +71,7 @@ async function handle(msg: Message): Promise<unknown> {
       if (!artifact) throw new Error('No saved artifact for this job. Generate the resume/cover first.');
       return fillApplicationPage(msg.tabId, msg.origin, masterProfile, artifact, await requireApiKey());
     }
+    case 'getTabState':    return getCurrentTabState();
     case 'getDebug':       return storage.getDebug();
     case 'setDebug':       await storage.setDebugMode(msg.on); return null;
   }
