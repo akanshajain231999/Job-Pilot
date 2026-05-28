@@ -71,3 +71,8 @@ a.btn { display: inline-block; text-align: center; text-decoration: none; }
 .pill.ok   { background: var(--ok-soft); color: var(--ok); }
 .pill.ai   { background: var(--accent-soft); color: var(--accent); }
 .pill.warn { background: var(--warn-soft); color: var(--warn); }
+.report-row { display: flex; gap: 10px; align-items: center; font-size: 13px; padding: 6px 0; border-top: 1px solid var(--line); }
+.report-row:first-child { border-top: 0; }
+.tick { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; color: #fff; }
+.tick.ok { background: var(--ok); }
+.tick.warn { background: var(--warn); }
