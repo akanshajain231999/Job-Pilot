@@ -47,13 +47,53 @@ export async function fillFields(valueMap: Record<string, { value: string; flagg
     const auto = el.getAttribute('aria-autocomplete');
     return role === 'combobox' || haspopup === 'listbox' || auto === 'list' || auto === 'both';
   }
-  async function fillCombobox(input: HTMLElement, want: string): Promise<{ ok: boolean; reason?: string }> {
-    const wrapper = (input.closest('[role="combobox"], .Select, [class*="select__"], [class*="Select"]') as HTMLElement) ?? input.parentElement!;
-    const seenBefore = new Set<Element>(document.querySelectorAll('[role="listbox"]'));
+  // Multi-strategy open: react-select listens for mousedown on its CONTROL
+  // div, not the input. If input.closest('[role="combobox"]') returns the
+  // input itself (common), dispatching there opens nothing. Try ArrowDown
+  // first (ARIA-standard, works for most React combobox libs), then click
+  // the input, then walk up parents dispatching mousedown — return whichever
+  // succeeds in opening a new listbox.
+  async function openComboboxAndGetListbox(input: HTMLElement): Promise<HTMLElement | null> {
+    const seen = new Set<Element>(document.querySelectorAll('[role="listbox"]'));
+    const findNew = (): HTMLElement | null => {
+      for (const lb of Array.from(document.querySelectorAll<HTMLElement>('[role="listbox"]'))) {
+        if (seen.has(lb)) continue;
+        if (lb.getClientRects().length > 0 && lb.querySelector('[role="option"]')) return lb;
+      }
+      return null;
+    };
+    const wait = async (ms: number): Promise<HTMLElement | null> => {
+      const start = Date.now();
+      while (Date.now() - start < ms) {
+        const lb = findNew();
+        if (lb) return lb;
+        await sleep(30);
+      }
+      return null;
+    };
     (input as HTMLInputElement).focus();
-    wrapper.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
-    wrapper.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0 }));
-    const lb = await waitForNewListbox(seenBefore, 600);
+    // 1. ArrowDown on focused input — opens almost every WAI-ARIA combobox.
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', code: 'ArrowDown', bubbles: true }));
+    let lb = await wait(220);
+    if (lb) return lb;
+    // 2. Click + mousedown on the input directly.
+    input.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+    input.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0 }));
+    (input as HTMLInputElement).click?.();
+    lb = await wait(220);
+    if (lb) return lb;
+    // 3. Walk up parents (react-select's control div is often 2–3 levels up).
+    let p: HTMLElement | null = input.parentElement;
+    for (let depth = 0; p && depth < 4; depth++, p = p.parentElement) {
+      p.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+      p.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0 }));
+      lb = await wait(180);
+      if (lb) return lb;
+    }
+    return null;
+  }
+  async function fillCombobox(input: HTMLElement, want: string): Promise<{ ok: boolean; reason?: string }> {
+    const lb = await openComboboxAndGetListbox(input);
     if (!lb) {
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
       (input as HTMLInputElement).blur?.();

@@ -256,20 +256,51 @@ export async function readForm(): Promise<{
     document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
     (input as HTMLInputElement).blur?.();
   }
+  // Multi-strategy open — same logic as the fill-side openComboboxAndGetListbox.
+  async function openAndScrape(input: HTMLElement): Promise<HTMLElement | null> {
+    const seen = new Set<Element>(document.querySelectorAll('[role="listbox"]'));
+    const findNew = (): HTMLElement | null => {
+      for (const lb of Array.from(document.querySelectorAll<HTMLElement>('[role="listbox"]'))) {
+        if (seen.has(lb)) continue;
+        if (lb.getClientRects().length > 0 && lb.querySelector('[role="option"]')) return lb;
+      }
+      return null;
+    };
+    const wait = async (ms: number): Promise<HTMLElement | null> => {
+      const start = Date.now();
+      while (Date.now() - start < ms) {
+        const lb = findNew();
+        if (lb) return lb;
+        await sleep(30);
+      }
+      return null;
+    };
+    (input as HTMLInputElement).focus();
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', code: 'ArrowDown', bubbles: true }));
+    let lb = await wait(220);
+    if (lb) return lb;
+    input.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+    input.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0 }));
+    (input as HTMLInputElement).click?.();
+    lb = await wait(220);
+    if (lb) return lb;
+    let p: HTMLElement | null = input.parentElement;
+    for (let depth = 0; p && depth < 4; depth++, p = p.parentElement) {
+      p.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+      p.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0 }));
+      lb = await wait(180);
+      if (lb) return lb;
+    }
+    return null;
+  }
+
   for (const f of fields) {
     if (f.type !== 'select' || (f.options?.length ?? 0) > 0) continue;
     const input = document.querySelector<HTMLElement>(f.selector);
     if (!input) continue;
-    const wrapper = (input.closest('[role="combobox"], .Select, [class*="select__"], [class*="Select"]') as HTMLElement) ?? input.parentElement!;
-    // Snapshot any listboxes already in the DOM so we only consider NEW ones
-    // (a stale popup leftover from a previous iteration must not be reused).
-    const seenBefore = new Set<Element>(document.querySelectorAll('[role="listbox"]'));
     let lb: HTMLElement | null = null;
     try {
-      input.focus();
-      wrapper.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
-      wrapper.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0 }));
-      lb = await waitForNewListbox(seenBefore, 500);
+      lb = await openAndScrape(input);
       if (lb) {
         const items = Array.from(lb.querySelectorAll<HTMLElement>('[role="option"]'));
         const opts = items
