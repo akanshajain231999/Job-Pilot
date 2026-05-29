@@ -48,8 +48,27 @@ export function renderReview(root: HTMLElement, prepared: PreparedJob, masterPro
     // instead of getting clipped in a single-line <input>. Starting rows scales
     // with the answer length (1 row for short, more for long, capped at 4 so
     // tall answers scroll internally instead of pushing the page around).
-    const initialRows = Math.min(4, Math.max(1, Math.ceil(entry.value.length / 70)));
-    const inner = `<textarea id="${inputId}" data-edit="${dataEdit}" rows="${initialRows}">${escapeHtml(entry.value)}</textarea>`;
+    // If the schema captured this field as a dropdown with real options, show
+    // it as a real <select> so the user picks from the SAME options the form
+    // exposes — never types free text the form would reject. Otherwise show a
+    // textarea (wraps long answers vertically).
+    const hasOptions = f.type === 'select' && Array.isArray(f.options) && f.options.length > 0;
+    let inner: string;
+    if (hasOptions) {
+      const currentLower = entry.value.toLowerCase();
+      const optionsHtml = ['<option value="">— Pick from the form\'s options —</option>']
+        .concat(f.options!.map((o) => {
+          const isSelected = entry.value === o.value
+            || entry.value === o.label
+            || o.label.toLowerCase() === currentLower
+            || o.value.toLowerCase() === currentLower;
+          return `<option value="${escapeHtml(o.value)}"${isSelected ? ' selected' : ''}>${escapeHtml(o.label)}</option>`;
+        })).join('');
+      inner = `<select id="${inputId}" data-edit="${dataEdit}" class="answer-select">${optionsHtml}</select>`;
+    } else {
+      const initialRows = Math.min(4, Math.max(1, Math.ceil(entry.value.length / 70)));
+      inner = `<textarea id="${inputId}" data-edit="${dataEdit}" rows="${initialRows}">${escapeHtml(entry.value)}</textarea>`;
+    }
     // Show a confirm ✓ on any flagged row so the human can mark "I've reviewed
     // this, leave it as-is" without having to edit. Clears the flag, marks the
     // field dirty so Regenerate preserves it.
@@ -158,13 +177,17 @@ export function renderReview(root: HTMLElement, prepared: PreparedJob, masterPro
     letterText = (ev.target as HTMLTextAreaElement).value;
     h.onEdit('cover.body'); h.onChange({ letterText });
   };
-  root.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('[data-edit^="form."]').forEach((ctrl) => {
-    ctrl.oninput = () => {
+  root.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>('[data-edit^="form."]').forEach((ctrl) => {
+    const handler = (): void => {
       const path = ctrl.dataset.edit!;
       const sel = path.slice('form.'.length);
       valueMap[sel] = { ...(valueMap[sel] ?? { source: 'ai' as const, value: '' }), value: ctrl.value };
       h.onEdit(path); h.onChange({ valueMap });
     };
+    // <select> fires 'change' on pick (and not 'input' on older Safari); text
+    // controls fire 'input' as the user types. Wire both — they're idempotent.
+    ctrl.oninput = handler;
+    ctrl.onchange = handler;
   });
 
   // Confirm-low-confidence buttons. Click clears the 'review'/'sensitive' flag,
