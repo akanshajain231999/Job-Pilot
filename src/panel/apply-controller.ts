@@ -29,15 +29,48 @@ type State = {
   designSpec: DesignSpec | null;
 };
 
-const PROGRESS_LABELS: Record<string, string> = {
-  jd: 'Reading the job description…',
-  tailor: 'Tailoring your resume…',
-  cover: 'Writing the cover letter…',
-  'read-form': 'Reading the application form…',
-  map: 'Drafting form answers…',
-  'render-pdfs': 'Rendering PDFs…',
-  fill: 'Filling the page…',
+// Each step has a small playlist of messages that rotate every PROGRESS_TICK_MS,
+// so the user sees concrete activity rather than a static spinner. The first
+// item in each list is the "headline" message shown immediately.
+const PROGRESS_LABELS: Record<string, string[]> = {
+  jd: [
+    'Reading the job description with Claude…',
+    'Picking out the must-haves the team wants…',
+    'Mapping the role to your background…',
+  ],
+  tailor: [
+    'Tailoring your resume to this role with Claude…',
+    'Re-emphasizing the work that fits this JD…',
+    'Choosing keywords a recruiter will scan for…',
+    'Tightening bullets so every line earns its space…',
+  ],
+  cover: [
+    'Drafting your cover letter with Claude…',
+    'Connecting your real experience to what they need…',
+    'Aiming for confident, not effusive…',
+  ],
+  'read-form': [
+    'Reading the application form…',
+    'Cataloging every field, dropdown, and file input…',
+    'Tagging custom questions vs profile fields…',
+  ],
+  map: [
+    'Drafting form answers with Claude…',
+    'Matching your profile to each question…',
+    'Calibrating confidence so tricky ones get flagged…',
+  ],
+  'render-pdfs': [
+    'Typesetting your resume PDF…',
+    'Embedding fonts and laying out the page…',
+    'Rendering your cover letter to PDF…',
+  ],
+  fill: [
+    'Filling the application page…',
+    'Attaching your resume and cover letter…',
+    'Final pass — nothing gets submitted automatically…',
+  ],
 };
+const PROGRESS_TICK_MS = 1700;
 
 let state: State = { sub: 'loading', tab: null, prepared: null, report: null, progress: null, error: null, masterProfile: null, designSpec: null };
 let root: HTMLElement | null = null;
@@ -80,8 +113,27 @@ function paint(): void {
   }
 }
 
-function setError(msg: string): void { state.error = msg; state.progress = null; paint(); }
-function setProgress(msg: string | null): void { state.progress = msg; state.error = null; paint(); }
+let progressTimer: ReturnType<typeof setInterval> | null = null;
+function clearProgressTimer(): void {
+  if (progressTimer !== null) { clearInterval(progressTimer); progressTimer = null; }
+}
+function setError(msg: string): void { clearProgressTimer(); state.error = msg; state.progress = null; paint(); }
+function setProgress(msg: string | null): void { clearProgressTimer(); state.progress = msg; state.error = null; paint(); }
+function setProgressStep(step: string): void {
+  const playlist = PROGRESS_LABELS[step] ?? ['Working…'];
+  clearProgressTimer();
+  let idx = 0;
+  state.progress = playlist[0]!;
+  state.error = null;
+  paint();
+  if (playlist.length > 1) {
+    progressTimer = setInterval(() => {
+      idx = (idx + 1) % playlist.length;
+      state.progress = playlist[idx]!;
+      paint();
+    }, PROGRESS_TICK_MS);
+  }
+}
 
 async function handlePrepare(): Promise<void> {
   log.debug('handlePrepare click', { tabKind: state.tab?.kind });
@@ -159,9 +211,9 @@ function onBroadcast(msg: unknown): void {
     }
     state.sub = 'detect'; paint();
   } else if (event.kind === 'prepare-progress') {
-    setProgress(PROGRESS_LABELS[event.step] ?? 'Working…');
+    setProgressStep(event.step);
   } else if (event.kind === 'fill-progress') {
-    setProgress(PROGRESS_LABELS[event.step] ?? 'Working…');
+    setProgressStep(event.step);
   }
 }
 
