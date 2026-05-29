@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { matchCanonical, matchDemographic, isSensitive } from '../../src/shared/field-matchers';
+import { matchCanonical, matchDemographic, isSensitive, isPhoneCountryWidget, extractDialingCode } from '../../src/shared/field-matchers';
 import type { FormFieldSchema } from '../../src/shared/form-types';
 
 const f = (label: string, name: string, type: FormFieldSchema['type'] = 'text'): FormFieldSchema =>
@@ -36,6 +36,42 @@ describe('isSensitive', () => {
   it('does not false-positive on "expected completion" / "expected compliance"', () => {
     expect(isSensitive(f('Expected completion date', 'expected_completion'))).toBe(false);
     expect(isSensitive(f('Expected compliance review', 'expected_compliance'))).toBe(false);
+  });
+});
+
+describe('isPhoneCountryWidget', () => {
+  const sel = (options: { value: string; label: string }[]): FormFieldSchema => ({
+    selector: '#country', label: 'Country', name: 'country', type: 'select', required: false, options,
+  });
+  it('flags Greenhouse-style phone dialing code selects', () => {
+    expect(isPhoneCountryWidget(sel([
+      { value: 'us', label: 'United States (+1)' },
+      { value: 'gb', label: 'United Kingdom (+44)' },
+      { value: 'in', label: 'India (+91)' },
+    ]))).toBe(true);
+  });
+  it('does NOT flag a normal country-of-residence select', () => {
+    expect(isPhoneCountryWidget(sel([
+      { value: 'us', label: 'United States' },
+      { value: 'gb', label: 'United Kingdom' },
+      { value: 'in', label: 'India' },
+    ]))).toBe(false);
+  });
+  it('does NOT flag a non-select field', () => {
+    const text: FormFieldSchema = { selector: '#country', label: 'Country', name: 'country', type: 'text', required: false };
+    expect(isPhoneCountryWidget(text)).toBe(false);
+  });
+});
+
+describe('extractDialingCode', () => {
+  it('pulls the leading dialing code', () => {
+    expect(extractDialingCode('+1 510 555-1212')).toBe('+1');
+    expect(extractDialingCode('+44 20 7946 0958')).toBe('+44');
+    expect(extractDialingCode('  +91 98765 43210')).toBe('+91');
+  });
+  it('returns null when no code prefix is present', () => {
+    expect(extractDialingCode('510-555-1212')).toBeNull();
+    expect(extractDialingCode('')).toBeNull();
   });
 });
 

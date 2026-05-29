@@ -5,7 +5,7 @@
 
 import { callClaudeJson } from './anthropic-client';
 import { customQuestionsPrompt } from '../shared/answer-prompts';
-import { matchCanonical, matchDemographic, isSensitive } from '../shared/field-matchers';
+import { matchCanonical, matchDemographic, isSensitive, isPhoneCountryWidget, extractDialingCode } from '../shared/field-matchers';
 import type { DemographicField } from '../shared/field-matchers';
 import { createLogger } from '../shared/logger';
 import type { MasterProfile, JobArtifact, CanonicalField } from '../shared/types';
@@ -78,7 +78,21 @@ export async function mapFields(
     }
     const c = matchCanonical(field);
     if (c) {
-      const value = canonicalValue(c, profile, artifact);
+      // Special-case: a field labeled "Country" that's really the phone
+      // dialing-code widget. Resolve from the user's phone number, not
+      // profile.contact.country (which would otherwise produce garbage).
+      let value: string;
+      if (c === 'country' && isPhoneCountryWidget(field)) {
+        const code = extractDialingCode(profile.contact.phone);
+        if (code) {
+          const codeRe = new RegExp(`\\${code}\\b`); // e.g. /\+1\b/
+          value = field.options?.find((o) => codeRe.test(`${o.value} ${o.label}`))?.value ?? '';
+        } else {
+          value = '';
+        }
+      } else {
+        value = canonicalValue(c, profile, artifact);
+      }
       if (value) valueMap[field.selector] = { value, source: 'profile' };
       else custom.push(field); // canonical but profile has no value -> let AI try
     } else {

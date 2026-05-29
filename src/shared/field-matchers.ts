@@ -69,3 +69,23 @@ export function matchDemographic(field: FormFieldSchema): DemographicField | nul
 export function isSensitive(field: FormFieldSchema): boolean {
   return SENSITIVE.test(hay(field));
 }
+
+// Greenhouse (and several other ATSes) render a small select labeled "Country"
+// directly next to the Phone field. It's actually the international phone
+// dialing-code selector, not the country-of-residence field — its options look
+// like "United States (+1)", "United Kingdom (+44)", etc. The label/name alone
+// can't disambiguate, but the OPTIONS reliably contain a dialing code.
+export function isPhoneCountryWidget(field: FormFieldSchema): boolean {
+  if (field.type !== 'select') return false;
+  if (!field.options || field.options.length === 0) return false;
+  // Only flag if a meaningful number of options carry dialing codes (avoid a
+  // real country select that happens to have one or two entries with codes).
+  const withCode = field.options.filter((o) => /\+\d{1,4}\b/.test(`${o.value} ${o.label}`));
+  return withCode.length >= Math.min(field.options.length, 3);
+}
+
+// Pull the leading dialing code from a phone string, e.g. "+1 510 555-1212" -> "+1".
+export function extractDialingCode(phone: string): string | null {
+  const m = /^\s*\+(\d{1,4})/.exec(phone);
+  return m ? `+${m[1]}` : null;
+}
