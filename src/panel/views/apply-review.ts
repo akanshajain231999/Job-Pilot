@@ -15,6 +15,7 @@ export type ReviewHandlers = {
   onChange: (patch: Partial<PreparedJob>) => void;
   onEdit: (path: string) => void;
   onRegenerateField: (selector: string, hint?: string) => Promise<ValueEntry>;
+  onClearEverything: () => Promise<void>;
 };
 
 function answerPillHtml(entry: ValueEntry): string {
@@ -118,6 +119,11 @@ export function renderReview(root: HTMLElement, prepared: PreparedJob, masterPro
       <button id="fill" class="btn primary">Fill the page →</button>
     </div>
     <p class="hint" style="text-align:center;margin-top:8px">Resume &amp; cover letter PDFs render on confirm.</p>
+
+    <div class="row" style="margin-top:14px;justify-content:center">
+      <button id="clear-everything" class="btn linklike" style="color:var(--warn)">Clear &amp; start over</button>
+    </div>
+    <p class="hint" style="text-align:center;font-size:11.5px">Wipes the apply page, deletes the saved draft for this job, and goes back to Detect.</p>
   </div>`;
 
   const el = <T extends HTMLElement>(id: string) => root.querySelector<T>(`#${id}`)!;
@@ -275,4 +281,9 @@ export function renderReview(root: HTMLElement, prepared: PreparedJob, masterPro
   root.querySelector<HTMLButtonElement>('#back')!.onclick = h.onBack;
   root.querySelector<HTMLButtonElement>('#regen')!.onclick = h.onRegenerate;
   root.querySelector<HTMLButtonElement>('#fill')!.onclick = h.onFill;
+  root.querySelector<HTMLButtonElement>('#clear-everything')!.onclick = () => {
+    if (confirm('Clear the apply page, delete the saved draft for this job, and start over?')) {
+      void h.onClearEverything();
+    }
+  };
 }

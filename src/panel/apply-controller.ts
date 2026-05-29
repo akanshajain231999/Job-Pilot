@@ -105,6 +105,7 @@ function paint(): void {
         onChange: (patch: Partial<PreparedJob>) => { state.prepared = { ...state.prepared!, ...patch } as PreparedJob; },
         onEdit: (path: string) => { state.prepared = { ...state.prepared!, edits: { ...state.prepared!.edits, [path]: true } } as PreparedJob; },
         onRegenerateField: handleRegenerateField,
+        onClearEverything: handleClearEverything,
       });
       return;
     case 'report':
@@ -211,6 +212,37 @@ async function handleReopenReview(): Promise<void> {
   setProgress(null);
   state.sub = 'review';
   paint();
+}
+
+// "Clear & start over" from Review: wipe the apply-page form, delete the
+// cached PreparedJob artifact, reset the controller, and route back to Detect
+// so the next Prepare starts truly fresh. The user is asked to confirm in the
+// view layer (the button click already counts; we don't double-prompt).
+async function handleClearEverything(): Promise<void> {
+  log.debug('clear everything click', { hasPrepared: !!state.prepared, tabKind: state.tab?.kind });
+  setProgress('Clearing everything…');
+  // 1. Wipe the apply-page form (if we're on the right tab).
+  if (state.prepared && state.tab?.kind === 'known-ats' && state.tab.url === state.prepared.jobUrl) {
+    try {
+      await send({
+        type: 'clearAppliedFields',
+        tabId: state.tab.tabId,
+        url: state.tab.url,
+        schema: state.prepared.formSchema,
+      });
+    } catch (e) { log.warn('clear page failed', e); }
+  }
+  // 2. Delete the saved artifact for this jobUrl so re-Prepare doesn't
+  //    silently hydrate from cache.
+  if (state.prepared) {
+    try { await send({ type: 'deleteArtifact', jobUrl: state.prepared.jobUrl }); }
+    catch (e) { log.warn('delete artifact failed', e); }
+  }
+  // 3. Reset controller state and route to Detect.
+  state.prepared = null;
+  state.report = null;
+  state.sub = 'detect';
+  setProgress(null);
 }
 
 async function handleRegenerateField(selector: string, hint?: string): Promise<ValueEntry> {
