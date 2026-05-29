@@ -3,7 +3,15 @@
 // listeners (React/Vue) register the change. Blank entries are skipped (sensitive
 // or no-answer). Returns a FieldResult[] (shape mirrors src/shared/form-types.ts).
 
-export async function fillFields(valueMap: Record<string, { value: string; flagged?: 'review' | 'sensitive' }>):
+export async function fillFields(
+  valueMap: Record<string, { value: string; flagged?: 'review' | 'sensitive' }>,
+  // Optional: selectors in the order the user sees the questions on the page.
+  // When provided, fillFields walks the form top-to-bottom instead of using
+  // whatever insertion order Object.entries(valueMap) happens to produce
+  // (which mixes canonical fills with AI-answered fills from Claude's response
+  // order — visually jumping around the form). Backward compatible.
+  orderedSelectors?: string[],
+):
   Promise<{ selector: string; label: string; status: 'filled' | 'skipped' | 'failed'; reason?: string }[]> {
 
   const results: { selector: string; label: string; status: 'filled' | 'skipped' | 'failed'; reason?: string }[] = [];
@@ -175,7 +183,11 @@ export async function fillFields(valueMap: Record<string, { value: string; flagg
     return { ok: true };
   }
 
-  for (const [selector, entry] of Object.entries(valueMap)) {
+  // Walk in DOM order when we have it; otherwise fall back to map order.
+  const entriesIter: [string, typeof valueMap[string]][] = orderedSelectors
+    ? orderedSelectors.map((s) => [s, valueMap[s]] as const).filter((p): p is [string, typeof valueMap[string]] => p[1] !== undefined)
+    : Object.entries(valueMap);
+  for (const [selector, entry] of entriesIter) {
     const label = selector;
     if (entry.flagged === 'sensitive' || entry.value === '') { results.push({ selector, label, status: 'skipped', reason: entry.flagged ?? 'empty' }); continue; }
     try {

@@ -69,7 +69,10 @@ export async function fillApplicationPage(
 
   const valueMap: ValueMap = prebuilt?.valueMap ?? await mapFields(schema, profile, artifact, apiKey);
   log.debug('fill source', { mapSource: prebuilt?.valueMap ? 'prebuilt' : 'fresh', fields: Object.keys(valueMap).length });
-  const fieldResults = await inject<FieldResult[]>(tabId, fillFields, [valueMap]);
+  // Pass schema field order so the page fills top-to-bottom in the order the
+  // user sees the questions, not in valueMap-insertion order.
+  const orderedSelectors = schema.fields.map((f) => f.selector);
+  const fieldResults = await inject<FieldResult[]>(tabId, fillFields, [valueMap, orderedSelectors]);
 
   const attachments: AttachResult[] = [];
   if (artifact.resumePdf) {
