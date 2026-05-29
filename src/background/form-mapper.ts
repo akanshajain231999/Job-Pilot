@@ -45,13 +45,48 @@ function canonicalValue(c: CanonicalField, profile: MasterProfile, artifact: Job
   }
 }
 
-// Constrain a select/radio answer to a real option value (exact, else case-insensitive label match).
+// Constrain a select/radio answer to a real option. Tries, in order:
+//   1. Exact value match.
+//   2. Case-insensitive value or label match.
+//   3. Substring: answer contained in an option label, or an option label
+//      contained in the answer (handles "yes" -> "Yes, frequently",
+//      "5 years" -> "5-10 years", "highly familiar — I built ..." -> "Highly familiar").
+//   4. Largest word-overlap match (handles "I have led customer discussions" ->
+//      "Yes, I have led customer discussions").
 function coerceOption(field: FormFieldSchema, answer: string): { value: string; ok: boolean } {
   if (!field.options) return { value: answer, ok: true };
-  const exact = field.options.find((o) => o.value === answer);
+  const trimmed = answer.trim();
+  if (!trimmed) return { value: '', ok: false };
+
+  const exact = field.options.find((o) => o.value === trimmed);
   if (exact) return { value: exact.value, ok: true };
-  const ci = field.options.find((o) => o.value.toLowerCase() === answer.toLowerCase() || o.label.toLowerCase() === answer.toLowerCase());
-  return ci ? { value: ci.value, ok: true } : { value: '', ok: false };
+
+  const lower = trimmed.toLowerCase();
+  const ci = field.options.find((o) =>
+    o.value.toLowerCase() === lower || o.label.toLowerCase() === lower,
+  );
+  if (ci) return { value: ci.value, ok: true };
+
+  const sub = field.options.find((o) => {
+    const lab = o.label.toLowerCase();
+    return lab.length >= 2 && (lab.includes(lower) || lower.includes(lab));
+  });
+  if (sub) return { value: sub.value, ok: true };
+
+  const ansWords = new Set(lower.split(/\W+/).filter((w) => w.length > 2));
+  if (ansWords.size > 0) {
+    let bestScore = 0;
+    let best: typeof field.options[number] | null = null;
+    for (const o of field.options) {
+      const labelWords = o.label.toLowerCase().split(/\W+/).filter((w) => w.length > 2);
+      let score = 0;
+      for (const w of labelWords) if (ansWords.has(w)) score++;
+      if (score > bestScore) { bestScore = score; best = o; }
+    }
+    if (best && bestScore >= 1) return { value: best.value, ok: true };
+  }
+
+  return { value: '', ok: false };
 }
 
 export async function mapFields(

@@ -71,6 +71,58 @@ describe('mapFields', () => {
   });
 });
 
+describe('coerceOption (select/radio answer matching)', () => {
+  it('substring-matches a short AI answer to a longer option label', async () => {
+    const schema2: FormSchema = {
+      url: 'u', fileInputs: [],
+      fields: [{ selector: '#led', label: 'Have you led customer discussions?', name: 'led', type: 'select', required: true,
+        options: [
+          { value: 'freq', label: 'Yes, frequently' },
+          { value: 'occ',  label: 'Occasionally' },
+          { value: 'rare', label: 'Rarely' },
+          { value: 'never', label: 'Never' },
+        ] }],
+    };
+    const cc = await import('../../src/background/anthropic-client');
+    vi.mocked(cc.callClaudeJson).mockResolvedValueOnce({
+      answers: [{ selector: '#led', answer: 'yes', confidence: 0.85 }],
+    } as any);
+    const out = await mapFields(schema2, profile, artifact, 'key');
+    expect(out['#led']).toMatchObject({ value: 'freq', source: 'ai' });
+  });
+
+  it('falls back to word-overlap when neither exact nor substring matches', async () => {
+    const schema2: FormSchema = {
+      url: 'u', fileInputs: [],
+      fields: [{ selector: '#fam', label: 'How familiar are you with RAG?', name: 'fam', type: 'select', required: true,
+        options: [
+          { value: 'a', label: 'Highly familiar' },
+          { value: 'b', label: 'Somewhat familiar' },
+          { value: 'c', label: 'Not familiar at all' },
+        ] }],
+    };
+    const cc = await import('../../src/background/anthropic-client');
+    vi.mocked(cc.callClaudeJson).mockResolvedValueOnce({
+      answers: [{ selector: '#fam', answer: 'Highly — I have built production RAG systems', confidence: 0.9 }],
+    } as any);
+    const out = await mapFields(schema2, profile, artifact, 'key');
+    expect(out['#fam']).toMatchObject({ value: 'a', source: 'ai' });
+  });
+
+  it('returns the value untouched for fields without options', async () => {
+    const schema2: FormSchema = {
+      url: 'u', fileInputs: [],
+      fields: [{ selector: '#why', label: 'Why us?', name: 'why', type: 'textarea', required: true }],
+    };
+    const cc = await import('../../src/background/anthropic-client');
+    vi.mocked(cc.callClaudeJson).mockResolvedValueOnce({
+      answers: [{ selector: '#why', answer: 'Because the mission resonates.', confidence: 0.9 }],
+    } as any);
+    const out = await mapFields(schema2, profile, artifact, 'key');
+    expect(out['#why']).toMatchObject({ value: 'Because the mission resonates.' });
+  });
+});
+
 describe('mapFields with no demographic answers stored', () => {
   it('leaves the matched demographic field blank with sensitive flag', async () => {
     const blankProfile: MasterProfile = {
