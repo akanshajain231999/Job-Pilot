@@ -46,6 +46,18 @@ describe('readForm (Greenhouse fixture)', () => {
 describe('readForm (defensive cases)', () => {
   afterEach(() => { delete (globalThis as { CSS?: unknown }).CSS; });
 
+  it('skips CSS-hidden inputs (e.g. intl-tel-input mirror)', () => {
+    document.documentElement.innerHTML = `<form id="application_form">
+      <input type="tel" id="phone" name="phone" />
+      <input type="tel" id="phone_mirror" name="phone_mirror" style="display: none" />
+      <input type="text" id="addr" name="addr" />
+      <div style="display: none"><input type="text" id="inner" name="inner" /></div>
+    </form>`;
+    const { fields } = readForm();
+    const names = fields.map((f) => f.name).sort();
+    expect(names).toEqual(['addr', 'phone']);
+  });
+
   it('skips orphan inputs with no label and no name/id', () => {
     document.documentElement.innerHTML = `<form id="application_form">
       <input type="text" />

@@ -95,11 +95,29 @@ export function readForm(): {
   const seenRadioName = new Set<string>();
   const SKIP_INPUT_TYPES = new Set(['hidden', 'submit', 'button', 'reset', 'image']);
 
+  // Skip elements that aren't actually rendered. Greenhouse's intl-tel-input
+  // widget keeps a CSS-hidden mirror input next to the visible phone field —
+  // both have label "Phone", both pass our orphan check, so without this
+  // filter Review shows the field twice. Walks ancestors too so a hidden
+  // parent (collapsed accordion, etc.) drops everything inside.
+  function isVisible(el: HTMLElement): boolean {
+    const win = el.ownerDocument?.defaultView;
+    if (!win) return true;
+    let cur: HTMLElement | null = el;
+    while (cur) {
+      const s = win.getComputedStyle(cur);
+      if (s.display === 'none' || s.visibility === 'hidden') return false;
+      cur = cur.parentElement;
+    }
+    return true;
+  }
+
   for (const el of controls) {
     if (el.tagName === 'INPUT') {
       const rawType = (el.getAttribute('type') || 'text').toLowerCase();
       if (SKIP_INPUT_TYPES.has(rawType)) continue;
     }
+    if (!isVisible(el as HTMLElement)) continue;
     const type = typeOf(el);
     if (type === 'file') {
       fileInputs.push({ selector: sel(el), label: labelFor(el), accept: el.getAttribute('accept') || '' });
