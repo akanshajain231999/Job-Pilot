@@ -114,8 +114,15 @@ export function readForm(): {
       fields.push({ selector: `[name="${cssEscape(name)}"]`, label: groupLabel(el), name, type, options, required: group.some((g) => g.required) });
       continue;
     }
+    const label = labelFor(el);
+    const semanticName = name || el.id;
+    // Skip orphan inputs with NO label AND NO name/id — these come from custom
+    // widgets (search comboboxes, hidden helper inputs, intl-tel-input shims)
+    // that we can't display in the Review screen, can't ask Claude about
+    // meaningfully, and shouldn't fill blindly.
+    if (!label && !semanticName) continue;
     const f: typeof fields[number] = {
-      selector: sel(el), label: labelFor(el), name: name || el.id, type,
+      selector: sel(el), label, name: semanticName, type,
       required: (el as HTMLInputElement).required || el.getAttribute('aria-required') === 'true',
     };
     if (type === 'select') {

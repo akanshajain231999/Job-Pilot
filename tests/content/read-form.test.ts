@@ -46,6 +46,17 @@ describe('readForm (Greenhouse fixture)', () => {
 describe('readForm (defensive cases)', () => {
   afterEach(() => { delete (globalThis as { CSS?: unknown }).CSS; });
 
+  it('skips orphan inputs with no label and no name/id', () => {
+    document.documentElement.innerHTML = `<form id="application_form">
+      <input type="text" />
+      <input type="text" id="visible" name="visible" />
+      <input type="text" placeholder="" />
+    </form>`;
+    const { fields } = readForm();
+    expect(fields).toHaveLength(1);
+    expect(fields[0]!.name).toBe('visible');
+  });
+
   it('skips hidden/submit/button/reset inputs (no CSRF leak)', () => {
     document.documentElement.innerHTML = `<form id="application_form">
       <input type="hidden" name="csrf" value="x" />
