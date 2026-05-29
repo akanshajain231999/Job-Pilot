@@ -156,6 +156,12 @@ export async function fillNow(tabId: number, url: string, prior: PreparedJob): P
   await artifacts.saveArtifact(artifact);
 
   broadcastFillProgress('fill');
-  const report = await fillApplicationPage(tabId, origin, masterProfile, artifact, apiKey);
+  // Pass the user-approved valueMap (with their edits + confirmations from the
+  // Review screen) and the cached formSchema so Fill uses what the human saw,
+  // not a fresh Claude re-mapping that would discard those edits.
+  const report = await fillApplicationPage(tabId, origin, masterProfile, artifact, apiKey, {
+    valueMap: prior.valueMap,
+    formSchema: prior.formSchema,
+  });
   return { artifact, report };
 }

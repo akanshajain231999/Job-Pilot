@@ -82,7 +82,13 @@ export function renderReview(root: HTMLElement, prepared: PreparedJob, masterPro
       </label>
     </div>
 
-    <div class="card"><h3>Form answers</h3>${answersHtml || '<p class="hint">No form fields read from this page.</p>'}</div>
+    <div class="card">
+      <div class="card-head">
+        <h3>Form answers</h3>
+        <button id="confirm-all" type="button" class="btn ghost btn-sm">✓ Confirm all flagged</button>
+      </div>
+      ${answersHtml || '<p class="hint">No form fields read from this page.</p>'}
+    </div>
 
     <div class="row">
       <button id="regen" class="btn ghost">Regenerate (keeps your edits)</button>
@@ -152,6 +158,29 @@ export function renderReview(root: HTMLElement, prepared: PreparedJob, masterPro
       const pill = row.querySelector<HTMLSpanElement>('.pill');
       if (pill) pill.outerHTML = answerPillHtml(next);
       btn.remove();
+    };
+  });
+
+  // Confirm-all: clear every remaining flagged row in one click.
+  const confirmAllBtn = root.querySelector<HTMLButtonElement>('#confirm-all');
+  function refreshConfirmAllVisibility(): void {
+    if (!confirmAllBtn) return;
+    const remaining = root.querySelectorAll('button[data-confirm-id]').length;
+    confirmAllBtn.style.display = remaining > 0 ? '' : 'none';
+  }
+  refreshConfirmAllVisibility();
+  if (confirmAllBtn) {
+    confirmAllBtn.onclick = () => {
+      root.querySelectorAll<HTMLButtonElement>('button[data-confirm-id]').forEach((b) => b.click());
+      refreshConfirmAllVisibility();
+    };
+  }
+  // Wrap each row's confirm onclick to also refresh the Confirm-all visibility.
+  root.querySelectorAll<HTMLButtonElement>('button[data-confirm-id]').forEach((b) => {
+    const prior = b.onclick;
+    b.onclick = (ev) => {
+      if (prior) prior.call(b, ev);
+      refreshConfirmAllVisibility();
     };
   });
 

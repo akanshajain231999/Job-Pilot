@@ -43,13 +43,19 @@ export async function fillApplicationPage(
   profile: MasterProfile,
   artifact: JobArtifact,
   apiKey: string,
+  // SP4 Review screen passes the user-edited valueMap + cached formSchema here
+  // so Fill uses the human-approved answers and skips a second Claude call.
+  // SP3 / direct entry leaves these undefined → live read + fresh map.
+  prebuilt?: { valueMap?: ValueMap; formSchema?: FormSchema },
 ): Promise<FillReport> {
   await requireOriginPermission(origin, 'fill');
 
-  const schema = await inject<ReturnType<typeof readForm>>(tabId, readForm) as FormSchema;
+  const schema = prebuilt?.formSchema
+    ?? (await inject<ReturnType<typeof readForm>>(tabId, readForm) as FormSchema);
   if (!schema?.fields?.length && !schema?.fileInputs?.length) throw new Error('No application form found on this page.');
 
-  const valueMap: ValueMap = await mapFields(schema, profile, artifact, apiKey);
+  const valueMap: ValueMap = prebuilt?.valueMap ?? await mapFields(schema, profile, artifact, apiKey);
+  log.debug('fill source', { mapSource: prebuilt?.valueMap ? 'prebuilt' : 'fresh', fields: Object.keys(valueMap).length });
   const fieldResults = await inject<FieldResult[]>(tabId, fillFields, [valueMap]);
 
   const attachments: AttachResult[] = [];

@@ -78,3 +78,6 @@ a.btn { display: inline-block; text-align: center; text-decoration: none; }
 .tick.warn { background: var(--warn); }
 .confirm-btn { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; margin-left: 6px; padding: 0; border: 1px solid var(--ok); border-radius: 50%; background: var(--ok-soft); color: var(--ok); font-size: 12px; font-weight: 700; line-height: 1; cursor: pointer; vertical-align: middle; }
 .confirm-btn:hover { background: var(--ok); color: #fff; }
+.card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.card-head h3 { margin: 0; }
+.btn.btn-sm { width: auto; padding: 4px 10px; font-size: 12px; }
