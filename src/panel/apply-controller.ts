@@ -30,69 +30,44 @@ type State = {
 };
 
 // Each step has a small playlist of messages that rotate every PROGRESS_TICK_MS,
-// so the user sees concrete activity instead of a single static line. etaSec is
-// the rough expected duration — shown alongside live "X s elapsed" so the user
-// has a sense of whether things are on track or slow. Estimates come from rough
-// observed latencies (Claude calls typically 4-8s, DOM ops <1s, PDF render ~2s).
-type StepInfo = { etaSec: number; messages: string[] };
-const PROGRESS_LABELS: Record<string, StepInfo> = {
-  jd: {
-    etaSec: 2,
-    messages: [
-      'Reading the job description with Claude…',
-      'Picking out the must-haves the team wants…',
-      'Mapping the role to your background…',
-    ],
-  },
-  tailor: {
-    etaSec: 7,
-    messages: [
-      'Tailoring your resume to this role with Claude…',
-      'Re-emphasizing the work that fits this JD…',
-      'Choosing keywords a recruiter will scan for…',
-      'Tightening bullets so every line earns its space…',
-    ],
-  },
-  cover: {
-    etaSec: 6,
-    messages: [
-      'Drafting your cover letter with Claude…',
-      'Connecting your real experience to what they need…',
-      'Aiming for confident, not effusive…',
-    ],
-  },
-  'read-form': {
-    etaSec: 1,
-    messages: [
-      'Reading the application form…',
-      'Cataloging every field, dropdown, and file input…',
-      'Tagging custom questions vs profile fields…',
-    ],
-  },
-  map: {
-    etaSec: 8,
-    messages: [
-      'Drafting form answers with Claude…',
-      'Matching your profile to each question…',
-      'Calibrating confidence so tricky ones get flagged…',
-    ],
-  },
-  'render-pdfs': {
-    etaSec: 3,
-    messages: [
-      'Typesetting your resume PDF…',
-      'Embedding fonts and laying out the page…',
-      'Rendering your cover letter to PDF…',
-    ],
-  },
-  fill: {
-    etaSec: 1,
-    messages: [
-      'Filling the application page…',
-      'Attaching your resume and cover letter…',
-      'Final pass — nothing gets submitted automatically…',
-    ],
-  },
+// so the user sees concrete activity instead of a single static line.
+const PROGRESS_LABELS: Record<string, string[]> = {
+  jd: [
+    'Reading the job description with Claude…',
+    'Picking out the must-haves the team wants…',
+    'Mapping the role to your background…',
+  ],
+  tailor: [
+    'Tailoring your resume to this role with Claude…',
+    'Re-emphasizing the work that fits this JD…',
+    'Choosing keywords a recruiter will scan for…',
+    'Tightening bullets so every line earns its space…',
+  ],
+  cover: [
+    'Drafting your cover letter with Claude…',
+    'Connecting your real experience to what they need…',
+    'Aiming for confident, not effusive…',
+  ],
+  'read-form': [
+    'Reading the application form…',
+    'Cataloging every field, dropdown, and file input…',
+    'Tagging custom questions vs profile fields…',
+  ],
+  map: [
+    'Drafting form answers with Claude…',
+    'Matching your profile to each question…',
+    'Calibrating confidence so tricky ones get flagged…',
+  ],
+  'render-pdfs': [
+    'Typesetting your resume PDF…',
+    'Embedding fonts and laying out the page…',
+    'Rendering your cover letter to PDF…',
+  ],
+  fill: [
+    'Filling the application page…',
+    'Attaching your resume and cover letter…',
+    'Final pass — nothing gets submitted automatically…',
+  ],
 };
 const PROGRESS_TICK_MS = 1700;
 
@@ -145,27 +120,19 @@ function clearProgressTimer(): void {
 function setError(msg: string): void { clearProgressTimer(); state.error = msg; state.progress = null; paint(); }
 function setProgress(msg: string | null): void { clearProgressTimer(); state.progress = msg; state.error = null; paint(); }
 function setProgressStep(step: string): void {
-  const info: StepInfo = PROGRESS_LABELS[step] ?? { etaSec: 5, messages: ['Working…'] };
+  const playlist = PROGRESS_LABELS[step] ?? ['Working…'];
   clearProgressTimer();
-  const startedAt = Date.now();
   let idx = 0;
-  let nextSwitch = startedAt + PROGRESS_TICK_MS;
-  const render = (): void => {
-    const elapsed = Math.floor((Date.now() - startedAt) / 1000);
-    state.progress = `${info.messages[idx]!}  (~${info.etaSec}s · ${elapsed}s elapsed)`;
-    paint();
-  };
+  state.progress = playlist[0]!;
   state.error = null;
-  render();
-  // One 500ms timer drives both the elapsed counter and the message cycle —
-  // saves wiring two intervals and keeps tick/cycle in sync.
-  progressTimer = setInterval(() => {
-    if (info.messages.length > 1 && Date.now() >= nextSwitch) {
-      idx = (idx + 1) % info.messages.length;
-      nextSwitch = Date.now() + PROGRESS_TICK_MS;
-    }
-    render();
-  }, 500);
+  paint();
+  if (playlist.length > 1) {
+    progressTimer = setInterval(() => {
+      idx = (idx + 1) % playlist.length;
+      state.progress = playlist[idx]!;
+      paint();
+    }, PROGRESS_TICK_MS);
+  }
 }
 
 async function handlePrepare(): Promise<void> {
