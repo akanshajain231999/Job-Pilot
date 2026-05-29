@@ -82,6 +82,11 @@ a.btn { display: inline-block; text-align: center; text-decoration: none; }
 .regen-field-btn { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; margin-left: 4px; padding: 0; border: 1px solid var(--accent); border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-size: 12px; font-weight: 700; line-height: 1; cursor: pointer; vertical-align: middle; }
 .regen-field-btn:hover { background: var(--accent); color: #fff; }
 .regen-field-btn:disabled { opacity: 0.5; cursor: wait; }
+.regen-hint-btn { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; margin-left: 4px; padding: 0; border: 1px solid var(--accent); border-radius: 50%; background: #fff; color: var(--accent); font-size: 11px; font-weight: 700; line-height: 1; cursor: pointer; vertical-align: middle; }
+.regen-hint-btn:hover { background: var(--accent); color: #fff; }
+.hint-form { margin-top: 8px; padding: 8px; border: 1px solid var(--accent-soft); border-radius: 6px; background: var(--accent-soft); }
+.hint-form .hint-input { width: 100%; box-sizing: border-box; resize: vertical; font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 4px; background: #fff; }
+.hint-form .hint-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 6px; }
 .card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .card-head h3 { margin: 0; }
 .btn.btn-sm { width: auto; padding: 4px 10px; font-size: 12px; }

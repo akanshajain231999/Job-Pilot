@@ -172,7 +172,7 @@ export async function fillNow(tabId: number, url: string, prior: PreparedJob): P
  * a one-element FormSchema and letting mapFields route it back through the AI
  * custom-question path. Returns just that field's new ValueEntry.
  */
-export async function regenerateAnswer(field: FormFieldSchema, jdText: string): Promise<ValueEntry> {
+export async function regenerateAnswer(field: FormFieldSchema, jdText: string, hint?: string): Promise<ValueEntry> {
   const { masterProfile } = await requireProfile();
   const apiKey = await requireApiKey();
   const schema: FormSchema = { url: '', fields: [field], fileInputs: [] };
@@ -181,6 +181,6 @@ export async function regenerateAnswer(field: FormFieldSchema, jdText: string): 
     tailored: { summary: '', experience: [], skills: [] },
     letterText: '', resumePdf: '', coverPdf: '', createdAt: new Date().toISOString(),
   };
-  const valueMap = await mapFields(schema, masterProfile, draft, apiKey);
+  const valueMap = await mapFields(schema, masterProfile, draft, apiKey, hint);
   return valueMap[field.selector] ?? { value: '', source: 'ai', confidence: 0, flagged: 'review' };
 }

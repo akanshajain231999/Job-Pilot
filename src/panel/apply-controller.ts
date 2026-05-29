@@ -203,12 +203,12 @@ async function handleReopenReview(): Promise<void> {
   paint();
 }
 
-async function handleRegenerateField(selector: string): Promise<ValueEntry> {
+async function handleRegenerateField(selector: string, hint?: string): Promise<ValueEntry> {
   if (!state.prepared) throw new Error('No prepared application.');
   const field = state.prepared.formSchema.fields.find((f) => f.selector === selector);
   if (!field) throw new Error(`Field not in schema: ${selector}`);
-  log.debug('regen field', { selector });
-  return await send<ValueEntry>({ type: 'regenerateAnswer', field, jdText: state.prepared.jdText });
+  log.debug('regen field', { selector, hasHint: !!hint?.trim() });
+  return await send<ValueEntry>({ type: 'regenerateAnswer', field, jdText: state.prepared.jdText, hint });
 }
 
 async function handleCheckPage(): Promise<void> {

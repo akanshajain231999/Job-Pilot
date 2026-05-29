@@ -14,7 +14,7 @@ export type ReviewHandlers = {
   onBack: () => void;
   onChange: (patch: Partial<PreparedJob>) => void;
   onEdit: (path: string) => void;
-  onRegenerateField: (selector: string) => Promise<ValueEntry>;
+  onRegenerateField: (selector: string, hint?: string) => Promise<ValueEntry>;
 };
 
 function answerPillHtml(entry: ValueEntry): string {
@@ -56,13 +56,28 @@ export function renderReview(root: HTMLElement, prepared: PreparedJob, masterPro
       ? `<button type="button" class="confirm-btn" data-confirm-id="${inputId}" title="Confirm — I've reviewed this">✓</button>`
       : '';
     // Show ↻ regen on AI-generated rows so the user can ask Claude for a fresh
-    // answer if they don't like the current one. Per-field, single-question.
+    // answer if they don't like the current one. ✎ does the same thing but
+    // first reveals an inline textarea where the user can give Claude guidance
+    // ("be more concise", "emphasize my RAG work", etc.).
     const regenBtn = entry.source === 'ai'
       ? `<button type="button" class="regen-field-btn" data-regen-id="${inputId}" title="Regenerate this answer with Claude">↻</button>`
       : '';
+    const regenWithHintBtn = entry.source === 'ai'
+      ? `<button type="button" class="regen-hint-btn" data-hint-id="${inputId}" title="Regenerate with your guidance to Claude">✎</button>`
+      : '';
+    const hintForm = entry.source === 'ai'
+      ? `<div class="hint-form" data-hint-form="${inputId}" hidden>
+          <textarea class="hint-input" placeholder="Tell Claude what to do differently — e.g. 'be more concise', 'emphasize my RAG work', 'use a more formal tone'…" rows="2"></textarea>
+          <div class="hint-actions">
+            <button type="button" class="btn ghost btn-sm hint-cancel">Cancel</button>
+            <button type="button" class="btn primary btn-sm hint-submit">Regenerate with this guidance</button>
+          </div>
+        </div>`
+      : '';
     return `<div class="answer ${entry.flagged ? 'flag' : ''}" data-row-id="${inputId}">
-      <div class="q">${answerPillHtml(entry)} ${escapeHtml(f.label || f.name)}${confirmBtn}${regenBtn}</div>
+      <div class="q">${answerPillHtml(entry)} ${escapeHtml(f.label || f.name)}${confirmBtn}${regenBtn}${regenWithHintBtn}</div>
       ${inner}
+      ${hintForm}
     </div>`;
   }).join('');
 
@@ -192,35 +207,62 @@ export function renderReview(root: HTMLElement, prepared: PreparedJob, masterPro
     };
   });
 
-  // Per-field regenerate: re-runs Claude on just this one question.
+  // Shared "after a regen succeeds" DOM-patcher — used by both the ↻ no-hint
+  // path and the ✎ with-hint path so a future change touches one place.
+  async function runRegen(rowId: string, hint: string | undefined, btn: HTMLButtonElement, originalLabel: string): Promise<void> {
+    const row = root.querySelector<HTMLDivElement>(`div[data-row-id="${rowId}"]`);
+    const input = root.querySelector<HTMLInputElement | HTMLTextAreaElement>(`#${rowId}`);
+    if (!row || !input) return;
+    const sel = (input.dataset.edit ?? '').slice('form.'.length);
+    if (!sel) return;
+    btn.disabled = true;
+    btn.textContent = '⋯';
+    try {
+      const next = await h.onRegenerateField(sel, hint);
+      valueMap[sel] = next;
+      h.onEdit(`form.${sel}`); h.onChange({ valueMap });
+      input.value = next.value;
+      const pill = row.querySelector<HTMLSpanElement>('.pill');
+      if (pill) pill.outerHTML = answerPillHtml(next);
+      row.classList.toggle('flag', !!next.flagged);
+      if (!next.flagged) row.querySelector<HTMLButtonElement>('button[data-confirm-id]')?.remove();
+    } catch (e) {
+      console.error('regenerate field failed', e);
+      btn.title = String((e as Error).message);
+    } finally {
+      btn.textContent = originalLabel;
+      btn.disabled = false;
+    }
+  }
+
+  // ↻ — regen with no guidance.
   root.querySelectorAll<HTMLButtonElement>('button[data-regen-id]').forEach((btn) => {
-    btn.onclick = async () => {
-      const rowId = btn.dataset.regenId!;
-      const row = root.querySelector<HTMLDivElement>(`div[data-row-id="${rowId}"]`);
-      const input = root.querySelector<HTMLInputElement | HTMLTextAreaElement>(`#${rowId}`);
-      if (!row || !input) return;
-      const sel = (input.dataset.edit ?? '').slice('form.'.length);
-      if (!sel) return;
-      const originalText = btn.textContent ?? '↻';
-      btn.disabled = true;
-      btn.textContent = '⋯';
-      try {
-        const next = await h.onRegenerateField(sel);
-        valueMap[sel] = next;
-        h.onEdit(`form.${sel}`); h.onChange({ valueMap });
-        input.value = next.value;
-        const pill = row.querySelector<HTMLSpanElement>('.pill');
-        if (pill) pill.outerHTML = answerPillHtml(next);
-        row.classList.toggle('flag', !!next.flagged);
-        // If the new answer is no longer flagged, drop any stale confirm ✓.
-        if (!next.flagged) row.querySelector<HTMLButtonElement>('button[data-confirm-id]')?.remove();
-      } catch (e) {
-        console.error('regenerate field failed', e);
-        btn.title = String((e as Error).message);
-      } finally {
-        btn.textContent = originalText;
-        btn.disabled = false;
-      }
+    btn.onclick = () => { void runRegen(btn.dataset.regenId!, undefined, btn, '↻'); };
+  });
+
+  // ✎ — toggle a small inline form for user guidance, then regen on Submit.
+  root.querySelectorAll<HTMLButtonElement>('button[data-hint-id]').forEach((btn) => {
+    btn.onclick = () => {
+      const id = btn.dataset.hintId!;
+      const form = root.querySelector<HTMLDivElement>(`div[data-hint-form="${id}"]`);
+      if (!form) return;
+      const showing = !form.hidden;
+      form.hidden = showing;
+      if (!showing) form.querySelector<HTMLTextAreaElement>('.hint-input')?.focus();
+    };
+  });
+  root.querySelectorAll<HTMLDivElement>('div[data-hint-form]').forEach((form) => {
+    const id = form.dataset.hintForm!;
+    const input = form.querySelector<HTMLTextAreaElement>('.hint-input')!;
+    const submit = form.querySelector<HTMLButtonElement>('.hint-submit')!;
+    const cancel = form.querySelector<HTMLButtonElement>('.hint-cancel')!;
+    cancel.onclick = () => { input.value = ''; form.hidden = true; };
+    submit.onclick = async () => {
+      const hint = input.value.trim();
+      if (!hint) { input.focus(); return; }
+      await runRegen(id, hint, submit, 'Regenerate with this guidance');
+      form.hidden = true;
+      input.value = '';
     };
   });
 

@@ -59,6 +59,7 @@ export async function mapFields(
   profile: MasterProfile,
   artifact: JobArtifact,
   apiKey: string,
+  hint?: string,
 ): Promise<ValueMap> {
   const valueMap: ValueMap = {};
   const custom: FormFieldSchema[] = [];
@@ -102,7 +103,7 @@ export async function mapFields(
 
   if (custom.length) {
     const out = await callClaudeJson<{ answers: { selector: string; answer: string; confidence: number }[] }>({
-      apiKey, prompt: customQuestionsPrompt(profile, artifact.jdText, custom),
+      apiKey, prompt: customQuestionsPrompt(profile, artifact.jdText, custom, hint),
     });
     const byId = new Map(custom.map((f) => [f.selector, f]));
     for (const a of out?.answers ?? []) {

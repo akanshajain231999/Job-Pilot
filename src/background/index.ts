@@ -81,7 +81,7 @@ async function handle(msg: Message): Promise<unknown> {
       await clearApplicationPage(msg.tabId, origin, msg.schema);
       return null;
     }
-    case 'regenerateAnswer':      return regenerateAnswer(msg.field, msg.jdText);
+    case 'regenerateAnswer':      return regenerateAnswer(msg.field, msg.jdText, msg.hint);
     case 'getDebug':       return storage.getDebug();
     case 'setDebug':       await storage.setDebugMode(msg.on); return null;
   }

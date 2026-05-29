@@ -19,7 +19,12 @@ const TYPE_FORMAT_RULES = [
   '- type "checkbox": "true" if the candidate satisfies the condition, "false" if not.',
 ].join('\n');
 
-export function customQuestionsPrompt(profile: MasterProfile, jdText: string, questions: FormFieldSchema[]): string {
+export function customQuestionsPrompt(
+  profile: MasterProfile,
+  jdText: string,
+  questions: FormFieldSchema[],
+  hint?: string,
+): string {
   const qs = questions.map((q) => ({
     selector: q.selector,
     question: q.label,
@@ -38,6 +43,13 @@ export function customQuestionsPrompt(profile: MasterProfile, jdText: string, qu
     certifications: profile.certifications,
     links: profile.links,
   };
+  // When the user clicks ✎ on a Review row, they pass a free-text hint
+  // ("make it more concise", "emphasize my RAG work", etc.). We surface it as
+  // explicit USER GUIDANCE so Claude treats it as a constraint on this run
+  // without breaking the per-type format rules above.
+  const guidanceBlock = hint?.trim()
+    ? `\nUSER GUIDANCE FOR THIS REGENERATION (highest priority short of the format/no-invent rules):\n"""\n${hint.trim()}\n"""\n`
+    : '';
   return [
     'You are filling a job application for the candidate below. Answer each question truthfully, grounded ONLY in the candidate profile and (where relevant) the job description.',
     '',
@@ -52,7 +64,7 @@ export function customQuestionsPrompt(profile: MasterProfile, jdText: string, qu
     '',
     'PER-TYPE FORMAT (very important — the form WILL reject malformed answers):',
     TYPE_FORMAT_RULES,
-    '',
+    guidanceBlock,
     `CANDIDATE PROFILE:\n${JSON.stringify(profileView, null, 2)}`,
     '',
     `JOB DESCRIPTION:\n${jdText.slice(0, 6000)}`,

@@ -83,7 +83,7 @@ export type Message =
   | { type: 'regeneratePreparation'; prior: PreparedJob }
   | { type: 'fillNow'; tabId: number; url: string; prior: PreparedJob }
   | { type: 'clearAppliedFields'; tabId: number; url: string; schema: FormSchema }
-  | { type: 'regenerateAnswer'; field: FormFieldSchema; jdText: string }
+  | { type: 'regenerateAnswer'; field: FormFieldSchema; jdText: string; hint?: string }
   | { type: 'getDebug' }
   | { type: 'setDebug'; on: boolean };
 
