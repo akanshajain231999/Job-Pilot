@@ -1,4 +1,5 @@
 import type { PreparedJob } from './apply-types';
+import type { FormFieldSchema } from './form-types';
 
 export type MasterProfile = {
   contact: {
@@ -81,6 +82,7 @@ export type Message =
   | { type: 'prepareApplication'; tabId: number; url: string }
   | { type: 'regeneratePreparation'; prior: PreparedJob }
   | { type: 'fillNow'; tabId: number; url: string; prior: PreparedJob }
+  | { type: 'regenerateAnswer'; field: FormFieldSchema; jdText: string }
   | { type: 'getDebug' }
   | { type: 'setDebug'; on: boolean };
 

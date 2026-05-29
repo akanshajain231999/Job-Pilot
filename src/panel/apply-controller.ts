@@ -12,7 +12,7 @@ import { renderReview } from './views/apply-review';
 import { renderReport } from './views/apply-report';
 import { createLogger } from '../shared/logger';
 import type { TabState, PreparedJob, ApplyBroadcast, FillNowResult } from '../shared/apply-types';
-import type { FillReport, StoredProfile, MasterProfile, DesignSpec } from '../shared/types';
+import type { FillReport, StoredProfile, MasterProfile, DesignSpec, ValueEntry } from '../shared/types';
 
 const log = createLogger('apply-ctl');
 
@@ -129,6 +129,7 @@ function paint(): void {
         onBack: () => navigate('main'),
         onChange: (patch: Partial<PreparedJob>) => { state.prepared = { ...state.prepared!, ...patch } as PreparedJob; },
         onEdit: (path: string) => { state.prepared = { ...state.prepared!, edits: { ...state.prepared!.edits, [path]: true } } as PreparedJob; },
+        onRegenerateField: handleRegenerateField,
       });
       return;
     case 'report':
@@ -210,6 +211,14 @@ async function handleFill(): Promise<void> {
     const { artifact, report } = await send<FillNowResult>({ type: 'fillNow', tabId: state.tab.tabId, url: state.tab.url, prior: state.prepared });
     state.prepared = artifact; state.report = report; state.sub = 'report'; setProgress(null);
   } catch (e) { setError(String((e as Error).message)); }
+}
+
+async function handleRegenerateField(selector: string): Promise<ValueEntry> {
+  if (!state.prepared) throw new Error('No prepared application.');
+  const field = state.prepared.formSchema.fields.find((f) => f.selector === selector);
+  if (!field) throw new Error(`Field not in schema: ${selector}`);
+  log.debug('regen field', { selector });
+  return await send<ValueEntry>({ type: 'regenerateAnswer', field, jdText: state.prepared.jdText });
 }
 
 async function handleCheckPage(): Promise<void> {

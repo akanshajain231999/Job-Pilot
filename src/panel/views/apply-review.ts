@@ -14,6 +14,7 @@ export type ReviewHandlers = {
   onBack: () => void;
   onChange: (patch: Partial<PreparedJob>) => void;
   onEdit: (path: string) => void;
+  onRegenerateField: (selector: string) => Promise<ValueEntry>;
 };
 
 function answerPillHtml(entry: ValueEntry): string {
@@ -52,8 +53,13 @@ export function renderReview(root: HTMLElement, prepared: PreparedJob, masterPro
     const confirmBtn = entry.flagged
       ? `<button type="button" class="confirm-btn" data-confirm-id="${inputId}" title="Confirm — I've reviewed this">✓</button>`
       : '';
+    // Show ↻ regen on AI-generated rows so the user can ask Claude for a fresh
+    // answer if they don't like the current one. Per-field, single-question.
+    const regenBtn = entry.source === 'ai'
+      ? `<button type="button" class="regen-field-btn" data-regen-id="${inputId}" title="Regenerate this answer with Claude">↻</button>`
+      : '';
     return `<div class="answer ${entry.flagged ? 'flag' : ''}" data-row-id="${inputId}">
-      <div class="q">${answerPillHtml(entry)} ${escapeHtml(f.label || f.name)}${confirmBtn}</div>
+      <div class="q">${answerPillHtml(entry)} ${escapeHtml(f.label || f.name)}${confirmBtn}${regenBtn}</div>
       ${inner}
     </div>`;
   }).join('');
@@ -181,6 +187,38 @@ export function renderReview(root: HTMLElement, prepared: PreparedJob, masterPro
     b.onclick = (ev) => {
       if (prior) prior.call(b, ev);
       refreshConfirmAllVisibility();
+    };
+  });
+
+  // Per-field regenerate: re-runs Claude on just this one question.
+  root.querySelectorAll<HTMLButtonElement>('button[data-regen-id]').forEach((btn) => {
+    btn.onclick = async () => {
+      const rowId = btn.dataset.regenId!;
+      const row = root.querySelector<HTMLDivElement>(`div[data-row-id="${rowId}"]`);
+      const input = root.querySelector<HTMLInputElement | HTMLTextAreaElement>(`#${rowId}`);
+      if (!row || !input) return;
+      const sel = (input.dataset.edit ?? '').slice('form.'.length);
+      if (!sel) return;
+      const originalText = btn.textContent ?? '↻';
+      btn.disabled = true;
+      btn.textContent = '⋯';
+      try {
+        const next = await h.onRegenerateField(sel);
+        valueMap[sel] = next;
+        h.onEdit(`form.${sel}`); h.onChange({ valueMap });
+        input.value = next.value;
+        const pill = row.querySelector<HTMLSpanElement>('.pill');
+        if (pill) pill.outerHTML = answerPillHtml(next);
+        row.classList.toggle('flag', !!next.flagged);
+        // If the new answer is no longer flagged, drop any stale confirm ✓.
+        if (!next.flagged) row.querySelector<HTMLButtonElement>('button[data-confirm-id]')?.remove();
+      } catch (e) {
+        console.error('regenerate field failed', e);
+        btn.title = String((e as Error).message);
+      } finally {
+        btn.textContent = originalText;
+        btn.disabled = false;
+      }
     };
   });
 

@@ -12,7 +12,7 @@ import { mapFields } from './form-mapper';
 import { readForm } from '../content/read-form';
 import { renderResumePdf, renderCoverPdf } from './pdf-renderer';
 import { fillApplicationPage } from './fill-coordinator';
-import type { MasterProfile, DesignSpec, JobArtifact, FormSchema, ValueMap, TailoredResume } from '../shared/types';
+import type { MasterProfile, DesignSpec, JobArtifact, FormSchema, FormFieldSchema, ValueMap, ValueEntry, TailoredResume } from '../shared/types';
 import type { PreparedJob, ApplyBroadcast, FillNowResult, ApplyEvent } from '../shared/apply-types';
 
 const log = createLogger('apply');
@@ -164,4 +164,23 @@ export async function fillNow(tabId: number, url: string, prior: PreparedJob): P
     formSchema: prior.formSchema,
   });
   return { artifact, report };
+}
+
+/**
+ * Re-run Claude on a single AI-generated field so the user can ask for a fresh
+ * answer when they don't like the current one. Built by wrapping the field in
+ * a one-element FormSchema and letting mapFields route it back through the AI
+ * custom-question path. Returns just that field's new ValueEntry.
+ */
+export async function regenerateAnswer(field: FormFieldSchema, jdText: string): Promise<ValueEntry> {
+  const { masterProfile } = await requireProfile();
+  const apiKey = await requireApiKey();
+  const schema: FormSchema = { url: '', fields: [field], fileInputs: [] };
+  const draft: JobArtifact = {
+    jobUrl: '', jobTitle: '', jdText,
+    tailored: { summary: '', experience: [], skills: [] },
+    letterText: '', resumePdf: '', coverPdf: '', createdAt: new Date().toISOString(),
+  };
+  const valueMap = await mapFields(schema, masterProfile, draft, apiKey);
+  return valueMap[field.selector] ?? { value: '', source: 'ai', confidence: 0, flagged: 'review' };
 }
