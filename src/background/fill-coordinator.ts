@@ -6,7 +6,7 @@ import { createLogger } from '../shared/logger';
 import { mapFields } from './form-mapper';
 import { detectForm } from '../content/detect';
 import { readForm } from '../content/read-form';
-import { fillFields } from '../content/fill';
+import { fillFields, clearFields } from '../content/fill';
 import { attachFile } from '../content/attach';
 import type { MasterProfile, JobArtifact, FormSchema, ValueMap, FieldResult, AttachResult, FillReport } from '../shared/types';
 
@@ -35,6 +35,17 @@ async function requireOriginPermission(origin: string, action: 'read' | 'fill'):
 export async function detectInTab(tabId: number, origin: string): Promise<{ isApplicationForm: boolean; formCount: number }> {
   await requireOriginPermission(origin, 'read');
   return inject(tabId, detectForm);
+}
+
+// Wipe everything we previously filled (text/textarea, radios, checkboxes,
+// selects, files). Called when the user clicks "Re-open review" from the
+// Report screen so the form starts from a clean slate before the next Fill.
+export async function clearApplicationPage(tabId: number, origin: string, schema: FormSchema): Promise<void> {
+  await requireOriginPermission(origin, 'fill');
+  await inject(tabId, clearFields, [{
+    fieldSelectors: schema.fields.map((f) => f.selector),
+    fileSelectors: schema.fileInputs.map((fi) => fi.selector),
+  }]);
 }
 
 export async function fillApplicationPage(

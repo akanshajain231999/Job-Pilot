@@ -7,7 +7,7 @@ import { fetchJobDescription, fetchJdFromActiveTab } from './jd-fetch';
 import { tailorResume, writeCoverLetter } from './tailor';
 import { renderResumePdf, renderCoverPdf } from './pdf-renderer';
 import { createLogger, initDebugFromStorage } from '../shared/logger';
-import { detectInTab, fillApplicationPage } from './fill-coordinator';
+import { detectInTab, fillApplicationPage, clearApplicationPage } from './fill-coordinator';
 import { prepareApplication, regeneratePreparation, fillNow } from './apply-orchestrator';
 import './ats-state'; // side-effect: attaches tab listeners at top level
 import { getCurrentTabState } from './ats-state';

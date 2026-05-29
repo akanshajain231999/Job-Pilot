@@ -108,7 +108,7 @@ function paint(): void {
       });
       return;
     case 'report':
-      renderReport(root, state.report!, { onReopen: () => { state.sub = 'review'; paint(); } });
+      renderReport(root, state.report!, { onReopen: handleReopenReview });
       return;
   }
 }
@@ -178,6 +178,29 @@ async function handleFill(): Promise<void> {
     const { artifact, report } = await send<FillNowResult>({ type: 'fillNow', tabId: state.tab.tabId, url: state.tab.url, prior: state.prepared });
     state.prepared = artifact; state.report = report; state.sub = 'report'; setProgress(null);
   } catch (e) { setError(String((e as Error).message)); }
+}
+
+// On Re-open Review from the Report screen, wipe everything we filled so the
+// user starts the next Fill from a clean slate (no leftover values from prior
+// pass, no stale attachments). Best-effort: if clear fails we still navigate
+// to Review so the user isn't stuck.
+async function handleReopenReview(): Promise<void> {
+  if (state.prepared && state.tab?.kind === 'known-ats') {
+    try {
+      setProgress('Clearing the form for a clean Review…');
+      await send({
+        type: 'clearAppliedFields',
+        tabId: state.tab.tabId,
+        url: state.tab.url,
+        schema: state.prepared.formSchema,
+      });
+    } catch (e) {
+      log.warn('clear failed', e);
+    }
+  }
+  setProgress(null);
+  state.sub = 'review';
+  paint();
 }
 
 async function handleRegenerateField(selector: string): Promise<ValueEntry> {
