@@ -5,11 +5,11 @@
 // and UI controls never appear in the fillable schema.
 // The return type mirrors src/shared/form-types.ts (kept in sync by hand).
 
-export function readForm(): {
+export async function readForm(): Promise<{
   url: string;
   fields: { selector: string; label: string; name: string; type: string; options?: { value: string; label: string }[]; required: boolean }[];
   fileInputs: { selector: string; label: string; accept: string }[];
-} {
+}> {
   // CSS.escape exists in real browsers; jsdom 24 has no CSS global.
   // Function-declaration form so the fast path is NOT self-referential.
   function cssEscape(s: string): string {
@@ -90,8 +90,8 @@ export function readForm(): {
   const root: ParentNode = form ?? document;
   const controls = Array.from(root.querySelectorAll('input, select, textarea')) as HTMLElement[];
 
-  const fields: ReturnType<typeof readForm>['fields'] = [];
-  const fileInputs: ReturnType<typeof readForm>['fileInputs'] = [];
+  const fields: Awaited<ReturnType<typeof readForm>>['fields'] = [];
+  const fileInputs: Awaited<ReturnType<typeof readForm>>['fileInputs'] = [];
   const seenRadioName = new Set<string>();
   const SKIP_INPUT_TYPES = new Set(['hidden', 'submit', 'button', 'reset', 'image']);
 
@@ -220,6 +220,51 @@ export function readForm(): {
     };
     if (finalOptions !== undefined) f.options = finalOptions;
     fields.push(f);
+  }
+
+  // Second pass: for combobox fields where static option discovery returned
+  // nothing (react-select with portal-rendered popup), open the dropdown by
+  // dispatching mousedown on the wrapper, poll for a [role="listbox"] to
+  // appear, scrape options, then close. Skipped quickly when no candidates.
+  const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+  async function waitForListbox(timeoutMs: number): Promise<HTMLElement | null> {
+    const start = Date.now();
+    while (Date.now() - start < timeoutMs) {
+      const all = document.querySelectorAll<HTMLElement>('[role="listbox"]');
+      for (const lb of all) {
+        if (lb.getClientRects().length > 0 && lb.querySelector('[role="option"]')) return lb;
+      }
+      await sleep(30);
+    }
+    return null;
+  }
+  for (const f of fields) {
+    if (f.type !== 'select' || (f.options?.length ?? 0) > 0) continue;
+    const input = document.querySelector<HTMLElement>(f.selector);
+    if (!input) continue;
+    const wrapper = (input.closest('[role="combobox"], .Select, [class*="select__"], [class*="Select"]') as HTMLElement) ?? input.parentElement!;
+    try {
+      input.focus();
+      wrapper.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+      wrapper.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0 }));
+      const lb = await waitForListbox(500);
+      if (lb) {
+        const items = Array.from(lb.querySelectorAll<HTMLElement>('[role="option"]'));
+        const opts = items
+          .map((o) => ({
+            value: o.getAttribute('data-value') || o.getAttribute('value') || (o.textContent || '').trim(),
+            label: (o.textContent || '').trim(),
+          }))
+          .filter((o) => o.label.length > 0);
+        if (opts.length) f.options = opts;
+      }
+    } finally {
+      // Close: Escape on the input, then blur. Some libraries listen to one
+      // or the other; firing both is harmless.
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
+      (input as HTMLInputElement).blur?.();
+      await sleep(20);
+    }
   }
 
   return { url: location.href, fields, fileInputs };

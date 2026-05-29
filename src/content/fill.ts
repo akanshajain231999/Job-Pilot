@@ -3,10 +3,10 @@
 // listeners (React/Vue) register the change. Blank entries are skipped (sensitive
 // or no-answer). Returns a FieldResult[] (shape mirrors src/shared/form-types.ts).
 
-export function fillFields(valueMap: Record<string, { value: string; flagged?: 'review' | 'sensitive' }>):
-  { selector: string; label: string; status: 'filled' | 'skipped' | 'failed'; reason?: string }[] {
+export async function fillFields(valueMap: Record<string, { value: string; flagged?: 'review' | 'sensitive' }>):
+  Promise<{ selector: string; label: string; status: 'filled' | 'skipped' | 'failed'; reason?: string }[]> {
 
-  const results: ReturnType<typeof fillFields> = [];
+  const results: { selector: string; label: string; status: 'filled' | 'skipped' | 'failed'; reason?: string }[] = [];
   const setNative = (el: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement, value: string) => {
     const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype
       : el instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
@@ -15,6 +15,59 @@ export function fillFields(valueMap: Record<string, { value: string; flagged?: '
     el.dispatchEvent(new Event('input', { bubbles: true }));
     el.dispatchEvent(new Event('change', { bubbles: true }));
   };
+
+  // React Select / Downshift / MUI Autocomplete — the visible field is
+  // <input role="combobox">. Setting input.value does nothing (React state is
+  // the source of truth). The reliable mechanism is the same one a human uses:
+  // click the wrapper to open the popup, click the matching option.
+  const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+  async function waitForListbox(timeoutMs: number): Promise<HTMLElement | null> {
+    const start = Date.now();
+    while (Date.now() - start < timeoutMs) {
+      for (const lb of Array.from(document.querySelectorAll<HTMLElement>('[role="listbox"]'))) {
+        if (lb.getClientRects().length > 0 && lb.querySelector('[role="option"]')) return lb;
+      }
+      await sleep(30);
+    }
+    return null;
+  }
+  function isComboboxInput(el: HTMLElement): boolean {
+    if (el.tagName !== 'INPUT') return false;
+    const role = el.getAttribute('role');
+    const haspopup = el.getAttribute('aria-haspopup');
+    const auto = el.getAttribute('aria-autocomplete');
+    return role === 'combobox' || haspopup === 'listbox' || auto === 'list' || auto === 'both';
+  }
+  async function fillCombobox(input: HTMLElement, want: string): Promise<{ ok: boolean; reason?: string }> {
+    const wrapper = (input.closest('[role="combobox"], .Select, [class*="select__"], [class*="Select"]') as HTMLElement) ?? input.parentElement!;
+    (input as HTMLInputElement).focus();
+    wrapper.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+    wrapper.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0 }));
+    const lb = await waitForListbox(600);
+    if (!lb) {
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      return { ok: false, reason: 'combobox did not open' };
+    }
+    const wantLower = want.toLowerCase().trim();
+    const opts = Array.from(lb.querySelectorAll<HTMLElement>('[role="option"]'));
+    // Exact text/value match -> case-insensitive -> substring (either direction).
+    const exact = opts.find((o) => (o.textContent ?? '').trim() === want || o.getAttribute('data-value') === want);
+    const ci = exact ?? opts.find((o) => {
+      const txt = (o.textContent ?? '').trim().toLowerCase();
+      return txt === wantLower || o.getAttribute('data-value')?.toLowerCase() === wantLower;
+    });
+    const sub = ci ?? opts.find((o) => {
+      const txt = (o.textContent ?? '').trim().toLowerCase();
+      return txt.length >= 2 && (txt.includes(wantLower) || wantLower.includes(txt));
+    });
+    if (!sub) {
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      return { ok: false, reason: 'no matching option in dropdown' };
+    }
+    sub.click();
+    await sleep(40);
+    return { ok: true };
+  }
 
   for (const [selector, entry] of Object.entries(valueMap)) {
     const label = selector;
@@ -31,6 +84,9 @@ export function fillFields(valueMap: Record<string, { value: string; flagged?: '
         match.checked = true; match.dispatchEvent(new Event('change', { bubbles: true }));
       } else if (type === 'checkbox') {
         first.checked = /^(true|yes|on|1)$/i.test(entry.value); first.dispatchEvent(new Event('change', { bubbles: true }));
+      } else if (isComboboxInput(first)) {
+        const r = await fillCombobox(first, entry.value);
+        if (!r.ok) { results.push({ selector, label, status: 'failed', reason: r.reason }); continue; }
       } else {
         setNative(first as any, entry.value);
       }

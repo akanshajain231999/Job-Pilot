@@ -12,7 +12,9 @@ import type { MasterProfile, JobArtifact, FormSchema, ValueMap, FieldResult, Att
 
 const log = createLogger('fill');
 
-async function inject<T>(tabId: number, func: (...a: any[]) => T, args: any[] = []): Promise<T> {
+// chrome.scripting.executeScript awaits Promises returned from `func` since
+// Chrome 91+, so the injected function can be sync or async.
+async function inject<T>(tabId: number, func: (...a: any[]) => T | Promise<T>, args: any[] = []): Promise<T> {
   const [res] = await chrome.scripting.executeScript({ target: { tabId }, func: func as any, args });
   return res?.result as T;
 }
@@ -62,7 +64,7 @@ export async function fillApplicationPage(
   await requireOriginPermission(origin, 'fill');
 
   const schema = prebuilt?.formSchema
-    ?? (await inject<ReturnType<typeof readForm>>(tabId, readForm) as FormSchema);
+    ?? (await inject<Awaited<ReturnType<typeof readForm>>>(tabId, readForm) as FormSchema);
   if (!schema?.fields?.length && !schema?.fileInputs?.length) throw new Error('No application form found on this page.');
 
   const valueMap: ValueMap = prebuilt?.valueMap ?? await mapFields(schema, profile, artifact, apiKey);

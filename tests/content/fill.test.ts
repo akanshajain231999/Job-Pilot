@@ -10,8 +10,8 @@ beforeEach(() => {
 });
 
 describe('fillFields', () => {
-  it('fills text/textarea, selects radios, skips blanks', () => {
-    const results = fillFields({
+  it('fills text/textarea, selects radios, skips blanks', async () => {
+    const results = await fillFields({
       '#first_name': { value: 'Akansha' },
       '#custom_42': { value: 'Because mission.' },
       '[name="auth_radio"]': { value: 'yes' },
