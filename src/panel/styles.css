@@ -41,6 +41,7 @@ textarea { resize: vertical; line-height: 1.5; }
 .drop { display: block; border: 1.5px dashed var(--line); border-radius: var(--radius); padding: 22px; text-align: center; color: var(--muted); background: var(--soft); cursor: pointer; }
 .drop:hover { border-color: var(--accent); }
 .file-chip { display: flex; gap: 10px; background: var(--ok-soft); border: 1px solid #bfe7d4; border-radius: var(--radius-sm); padding: 10px 12px; font-size: 13px; margin-top: 10px; }
+.file-chip[hidden] { display: none; }
 .card { border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; margin-bottom: 12px; }
 .card h3 { margin: 0 0 10px; font-size: 13px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); }
 .banner { display: flex; gap: 10px; align-items: flex-start; background: var(--accent-soft); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 11px 12px; font-size: 12.5px; margin-bottom: 14px; }
