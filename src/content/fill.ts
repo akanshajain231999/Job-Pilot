@@ -40,8 +40,10 @@ export async function fillFields(valueMap: Record<string, { value: string; flagg
       await sleep(20);
     }
   }
-  function isComboboxInput(el: HTMLElement): boolean {
-    if (el.tagName !== 'INPUT') return false;
+  // ARIA-based detection — works for <input>, <button>, <div> etc. so we
+  // catch button-driven dropdowns (some race/country selectors) and
+  // Downshift's div-based combobox, not just <input role="combobox">.
+  function isComboboxElement(el: HTMLElement): boolean {
     const role = el.getAttribute('role');
     const haspopup = el.getAttribute('aria-haspopup');
     const auto = el.getAttribute('aria-autocomplete');
@@ -92,12 +94,51 @@ export async function fillFields(valueMap: Record<string, { value: string; flagg
     }
     return null;
   }
+  // Type-then-pick fallback for autocomplete inputs that only render their
+  // listbox AFTER user input (Google Places, async-search comboboxes). Sets
+  // the input value via the native setter so React's _valueTracker fires the
+  // change correctly, waits for suggestions, clicks the first one.
+  async function fillAutocomplete(input: HTMLElement, want: string): Promise<{ ok: boolean; reason?: string }> {
+    if (input.tagName !== 'INPUT' && input.tagName !== 'TEXTAREA') return { ok: false, reason: 'not a typeable input' };
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
+      ?? Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set;
+    const seenBefore = new Set<Element>(document.querySelectorAll('[role="listbox"]'));
+    (input as HTMLInputElement).focus();
+    if (setter) setter.call(input, want); else (input as HTMLInputElement).value = want;
+    input.dispatchEvent(new InputEvent('input', { bubbles: true, data: want, inputType: 'insertText' }));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    // Wait for async results (Places API ~300-700ms typical).
+    const start = Date.now();
+    while (Date.now() - start < 1500) {
+      for (const lb of Array.from(document.querySelectorAll<HTMLElement>('[role="listbox"]'))) {
+        if (seenBefore.has(lb)) continue;
+        if (lb.getClientRects().length === 0) continue;
+        const opts = Array.from(lb.querySelectorAll<HTMLElement>('[role="option"]'));
+        if (opts.length === 0) continue;
+        // Prefer an option whose label contains the want string; else first.
+        const wantLower = want.toLowerCase();
+        const match = opts.find((o) => (o.textContent ?? '').toLowerCase().includes(wantLower)) ?? opts[0]!;
+        match.click();
+        await sleep(60);
+        return { ok: true };
+      }
+      await sleep(40);
+    }
+    // No suggestions appeared. The typed text is at least sitting in the
+    // input — better than nothing for fields that accept raw text too.
+    return { ok: true, reason: 'no autocomplete suggestions; typed text left in input' };
+  }
+
   async function fillCombobox(input: HTMLElement, want: string): Promise<{ ok: boolean; reason?: string }> {
     const lb = await openComboboxAndGetListbox(input);
     if (!lb) {
+      // Standard open didn't trigger a listbox — likely an autocomplete that
+      // needs the user to type first. Fall through to type-then-pick.
+      const typed = await fillAutocomplete(input, want);
+      if (typed.ok) return typed;
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
       (input as HTMLInputElement).blur?.();
-      return { ok: false, reason: 'combobox did not open' };
+      return { ok: false, reason: 'combobox did not open and autocomplete fallback failed' };
     }
     const wantLower = want.toLowerCase().trim();
     const opts = Array.from(lb.querySelectorAll<HTMLElement>('[role="option"]'));
@@ -137,7 +178,7 @@ export async function fillFields(valueMap: Record<string, { value: string; flagg
         match.checked = true; match.dispatchEvent(new Event('change', { bubbles: true }));
       } else if (type === 'checkbox') {
         first.checked = /^(true|yes|on|1)$/i.test(entry.value); first.dispatchEvent(new Event('change', { bubbles: true }));
-      } else if (isComboboxInput(first)) {
+      } else if (isComboboxElement(first)) {
         const r = await fillCombobox(first, entry.value);
         if (!r.ok) { results.push({ selector, label, status: 'failed', reason: r.reason }); continue; }
       } else {

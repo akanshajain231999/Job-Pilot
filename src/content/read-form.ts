@@ -88,7 +88,16 @@ export async function readForm(): Promise<{
 
   const form = document.querySelector('form#application_form, form[action*="apply"], form') as HTMLFormElement | null;
   const root: ParentNode = form ?? document;
-  const controls = Array.from(root.querySelectorAll('input, select, textarea')) as HTMLElement[];
+  // Standard form controls PLUS anything ARIA-tagged as a combobox / listbox-
+  // popup — covers button-driven dropdowns (e.g., Race), Downshift's
+  // <div role="combobox">, etc., which we'd otherwise miss entirely. Pure
+  // dedupe via Set so the same element isn't pushed twice when it's both
+  // <input> AND role="combobox".
+  const seenEls = new Set<Element>();
+  const controls: HTMLElement[] = [];
+  for (const el of root.querySelectorAll('input, select, textarea, [role="combobox"], [aria-haspopup="listbox"]')) {
+    if (!seenEls.has(el)) { seenEls.add(el); controls.push(el as HTMLElement); }
+  }
 
   const fields: Awaited<ReturnType<typeof readForm>>['fields'] = [];
   const fileInputs: Awaited<ReturnType<typeof readForm>>['fileInputs'] = [];
@@ -210,7 +219,11 @@ export async function readForm(): Promise<{
     let finalOptions: { value: string; label: string }[] | undefined;
     if (type === 'select') {
       finalOptions = Array.from((el as HTMLSelectElement).options).map((o) => ({ value: o.value, label: o.text.trim() }));
-    } else if (el.tagName === 'INPUT' && isCombobox(el as HTMLElement)) {
+    } else if (isCombobox(el as HTMLElement)) {
+      // Any element ARIA-tagged as a combobox (including a <button> or <div>)
+      // is treated as a dropdown — covers button-driven race/country selectors
+      // and Downshift's div-based combobox. Static option discovery first;
+      // interactive scrape happens in the second pass below.
       finalType = 'select';
       finalOptions = findComboboxOptions(el as HTMLElement) ?? [];
     }
