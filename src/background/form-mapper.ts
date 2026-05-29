@@ -55,6 +55,10 @@ function canonicalValue(c: CanonicalField, profile: MasterProfile, artifact: Job
 //      "Yes, I have led customer discussions").
 function coerceOption(field: FormFieldSchema, answer: string): { value: string; ok: boolean } {
   if (!field.options) return { value: answer, ok: true };
+  // Field is a dropdown but we couldn't capture its options (combobox /
+  // react-select with portal-rendered popup). Refuse any guess — leaving the
+  // field blank is strictly better than filling text the form will reject.
+  if (field.options.length === 0) return { value: '', ok: false };
   const trimmed = answer.trim();
   if (!trimmed) return { value: '', ok: false };
 

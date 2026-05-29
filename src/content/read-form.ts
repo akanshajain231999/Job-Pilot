@@ -95,6 +95,65 @@ export function readForm(): {
   const seenRadioName = new Set<string>();
   const SKIP_INPUT_TYPES = new Set(['hidden', 'submit', 'button', 'reset', 'image']);
 
+  // Many modern apply pages render dropdowns as a styled <input> backed by
+  // a React-rendered popup of options (react-select, Downshift, MUI Autocomplete).
+  // The <input> has combobox ARIA but isn't a <select>, so without this hint
+  // we'd capture it as type 'text' with no options — Claude then gives a free
+  // text answer that the form rejects ("No options" hint on Greenhouse).
+  function isCombobox(el: HTMLElement): boolean {
+    const role = el.getAttribute('role');
+    const haspopup = el.getAttribute('aria-haspopup');
+    const auto = el.getAttribute('aria-autocomplete');
+    return role === 'combobox' || haspopup === 'listbox' || auto === 'list' || auto === 'both';
+  }
+
+  // Try to find the options for a combobox input. Tries: aria-controls ->
+  // listbox id; nearby [role="listbox"] descendant of an ancestor; an associated
+  // hidden <select> in the same container. Returns null if nothing usable found
+  // (e.g., react-select that only renders options into a portal on open).
+  function findComboboxOptions(input: HTMLElement): { value: string; label: string }[] | null {
+    function fromListbox(lb: HTMLElement): { value: string; label: string }[] {
+      const items = Array.from(lb.querySelectorAll<HTMLElement>('[role="option"]'));
+      const nodes = items.length ? items
+        : Array.from(lb.querySelectorAll<HTMLElement>(':scope > li, :scope > button'));
+      return nodes
+        .map((o) => ({
+          value: o.getAttribute('data-value') || o.getAttribute('value') || (o.textContent || '').trim(),
+          label: (o.textContent || '').trim(),
+        }))
+        .filter((o) => o.label.length > 0);
+    }
+    // 1. aria-controls -> listbox id
+    const controls = input.getAttribute('aria-controls');
+    if (controls) {
+      const lb = document.getElementById(controls);
+      if (lb) {
+        const opts = fromListbox(lb);
+        if (opts.length) return opts;
+      }
+    }
+    // 2. nearby listbox descendant
+    let parent: HTMLElement | null = input.parentElement;
+    for (let d = 0; parent && d < 5; d++, parent = parent.parentElement) {
+      const lb = parent.querySelector<HTMLElement>('[role="listbox"]');
+      if (lb) {
+        const opts = fromListbox(lb);
+        if (opts.length) return opts;
+      }
+    }
+    // 3. associated hidden <select> in the same component wrapper
+    parent = input.parentElement;
+    for (let d = 0; parent && d < 5; d++, parent = parent.parentElement) {
+      const sel = parent.querySelector<HTMLSelectElement>('select');
+      if (sel && sel !== input) {
+        return Array.from(sel.options)
+          .map((o) => ({ value: o.value, label: o.text.trim() }))
+          .filter((o) => o.label.length > 0);
+      }
+    }
+    return null;
+  }
+
   // Skip elements that aren't actually rendered. Greenhouse's intl-tel-input
   // widget keeps a CSS-hidden mirror input next to the visible phone field —
   // both have label "Phone", both pass our orphan check, so without this
@@ -143,13 +202,23 @@ export function readForm(): {
     // that we can't display in the Review screen, can't ask Claude about
     // meaningfully, and shouldn't fill blindly.
     if (!label && !semanticName) continue;
+    // Re-tag combobox-style <input>s as 'select' so the mapper constrains the
+    // answer to actual options. If we can find options at read time, great;
+    // if not (react-select portal pattern), the field carries options: [] so
+    // coerceOption rejects any AI guess and the field stays blank for manual.
+    let finalType: typeof fields[number]['type'] = type;
+    let finalOptions: { value: string; label: string }[] | undefined;
+    if (type === 'select') {
+      finalOptions = Array.from((el as HTMLSelectElement).options).map((o) => ({ value: o.value, label: o.text.trim() }));
+    } else if (el.tagName === 'INPUT' && isCombobox(el as HTMLElement)) {
+      finalType = 'select';
+      finalOptions = findComboboxOptions(el as HTMLElement) ?? [];
+    }
     const f: typeof fields[number] = {
-      selector: sel(el), label, name: semanticName, type,
+      selector: sel(el), label, name: semanticName, type: finalType,
       required: (el as HTMLInputElement).required || el.getAttribute('aria-required') === 'true',
     };
-    if (type === 'select') {
-      f.options = Array.from((el as HTMLSelectElement).options).map((o) => ({ value: o.value, label: o.text.trim() }));
-    }
+    if (finalOptions !== undefined) f.options = finalOptions;
     fields.push(f);
   }
 

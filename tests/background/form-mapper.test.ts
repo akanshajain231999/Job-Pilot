@@ -109,6 +109,19 @@ describe('coerceOption (select/radio answer matching)', () => {
     expect(out['#fam']).toMatchObject({ value: 'a', source: 'ai' });
   });
 
+  it('refuses to fill a dropdown when options is empty (combobox we could not parse)', async () => {
+    const schema2: FormSchema = {
+      url: 'u', fileInputs: [],
+      fields: [{ selector: '#mystery', label: 'Pick one', name: 'mystery', type: 'select', required: true, options: [] }],
+    };
+    const cc = await import('../../src/background/anthropic-client');
+    vi.mocked(cc.callClaudeJson).mockResolvedValueOnce({
+      answers: [{ selector: '#mystery', answer: 'something the AI made up', confidence: 0.9 }],
+    } as any);
+    const out = await mapFields(schema2, profile, artifact, 'key');
+    expect(out['#mystery']).toMatchObject({ value: '', source: 'ai', flagged: 'review' });
+  });
+
   it('returns the value untouched for fields without options', async () => {
     const schema2: FormSchema = {
       url: 'u', fileInputs: [],

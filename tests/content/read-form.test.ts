@@ -58,6 +58,35 @@ describe('readForm (defensive cases)', () => {
     expect(names).toEqual(['addr', 'phone']);
   });
 
+  it('detects combobox <input>s and captures options from a sibling listbox', () => {
+    document.documentElement.innerHTML = `<form id="application_form">
+      <label for="role">Role</label>
+      <div>
+        <input id="role" role="combobox" aria-controls="role_lb" aria-haspopup="listbox" />
+        <ul id="role_lb" role="listbox">
+          <li role="option" data-value="ic">Individual contributor</li>
+          <li role="option" data-value="lead">Tech lead</li>
+          <li role="option" data-value="mgr">Manager</li>
+        </ul>
+      </div>
+    </form>`;
+    const { fields } = readForm();
+    const role = fields.find((f) => f.name === 'role');
+    expect(role?.type).toBe('select');
+    expect(role?.options?.map((o) => o.value).sort()).toEqual(['ic', 'lead', 'mgr']);
+  });
+
+  it('falls back to options:[] when combobox listbox is portal-rendered (not in DOM)', () => {
+    document.documentElement.innerHTML = `<form id="application_form">
+      <label for="years">Years of experience</label>
+      <input id="years" role="combobox" aria-haspopup="listbox" />
+    </form>`;
+    const { fields } = readForm();
+    const years = fields.find((f) => f.name === 'years');
+    expect(years?.type).toBe('select');
+    expect(years?.options).toEqual([]);
+  });
+
   it('still tracks CSS-hidden file inputs (drop-zone overlays hide them by design)', () => {
     document.documentElement.innerHTML = `<form id="application_form">
       <label class="dropzone" for="resume">Drop a resume…</label>
