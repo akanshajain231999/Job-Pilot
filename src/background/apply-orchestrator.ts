@@ -17,8 +17,8 @@ import type { PreparedJob, ApplyBroadcast, FillNowResult, ApplyEvent } from '../
 
 const log = createLogger('apply');
 
-function broadcastProgress(step: 'jd' | 'tailor' | 'cover' | 'read-form' | 'map'): void {
-  const msg: ApplyBroadcast = { kind: 'apply-event', event: { kind: 'prepare-progress', step } };
+function broadcastProgress(step: 'jd' | 'tailor' | 'cover' | 'read-form' | 'map', message?: string): void {
+  const msg: ApplyBroadcast = { kind: 'apply-event', event: { kind: 'prepare-progress', step, message } };
   chrome.runtime.sendMessage(msg).catch(() => { /* no receivers */ });
 }
 
@@ -33,24 +33,37 @@ async function requireProfile(): Promise<{ masterProfile: MasterProfile; designS
   return p;
 }
 
+// Pluralize-aware "N <thing>" helper used in event messages.
+const n = (count: number, single: string, plural?: string): string =>
+  `${count} ${count === 1 ? single : (plural ?? single + 's')}`;
+
 export async function prepareApplication(tabId: number, url: string): Promise<PreparedJob> {
   const { masterProfile } = await requireProfile();
   const apiKey = await requireApiKey();
 
-  broadcastProgress('jd');
+  broadcastProgress('jd', 'Fetching the job description from the page…');
   const { jobTitle, jdText } = await fetchJdFromActiveTab();
+  broadcastProgress('jd', jobTitle
+    ? `Got JD for "${jobTitle}" (${n(jdText.length, 'character')})`
+    : `Got JD (${n(jdText.length, 'character')})`);
 
-  broadcastProgress('tailor');
+  broadcastProgress('tailor', 'Sending your resume + JD to Claude for tailoring…');
   const tailorP = tailorResume(apiKey, masterProfile, jdText);
-  broadcastProgress('cover');
+  broadcastProgress('cover', 'Drafting the cover letter with Claude…');
   const coverP = writeCoverLetter(apiKey, masterProfile, jdText);
 
-  broadcastProgress('read-form');
+  broadcastProgress('read-form', 'Reading the application form via an injected script…');
   const [readRes] = await chrome.scripting.executeScript({ target: { tabId }, func: readForm });
   const formSchema = readRes?.result as FormSchema;
   if (!formSchema) throw new Error('Could not read the application form on this page.');
+  broadcastProgress('read-form',
+    `Read ${n(formSchema.fields.length, 'field')} and ${n(formSchema.fileInputs.length, 'attachment slot')}`);
 
   const [tailored, letterText] = await Promise.all([tailorP, coverP]);
+  broadcastProgress('tailor',
+    `Tailored: ${n(tailored.experience.length, 'role')} updated, ${n(tailored.skills.length, 'skill line')}`);
+  broadcastProgress('cover',
+    `Cover letter ready (${n(letterText.split(/\n\s*\n/).filter(Boolean).length, 'paragraph')})`);
 
   const draft: JobArtifact = {
     jobUrl: url, jobTitle, jdText,
@@ -59,8 +72,12 @@ export async function prepareApplication(tabId: number, url: string): Promise<Pr
     createdAt: new Date().toISOString(),
   };
 
-  broadcastProgress('map');
+  broadcastProgress('map', `Asking Claude to answer ${n(formSchema.fields.length, 'form question')}…`);
   const valueMap: ValueMap = await mapFields(formSchema, masterProfile, draft, apiKey);
+  const ai = Object.values(valueMap).filter((e) => e.source === 'ai').length;
+  const profile = Object.values(valueMap).filter((e) => e.source === 'profile').length;
+  broadcastProgress('map',
+    `Mapped ${n(formSchema.fields.length, 'field')}: ${profile} from your profile, ${ai} answered by Claude`);
 
   const prepared: PreparedJob = {
     ...draft,
@@ -73,8 +90,8 @@ export async function prepareApplication(tabId: number, url: string): Promise<Pr
   return prepared;
 }
 
-function broadcastFillProgress(step: 'render-pdfs' | 'fill'): void {
-  const event: ApplyEvent = { kind: 'fill-progress', step };
+function broadcastFillProgress(step: 'render-pdfs' | 'fill', message?: string): void {
+  const event: ApplyEvent = { kind: 'fill-progress', step, message };
   chrome.runtime.sendMessage({ kind: 'apply-event', event }).catch(() => {});
 }
 
@@ -146,16 +163,19 @@ export async function fillNow(tabId: number, url: string, prior: PreparedJob): P
   const apiKey = await requireApiKey();
   const origin = new URL(url).origin + '/*';
 
-  broadcastFillProgress('render-pdfs');
+  broadcastFillProgress('render-pdfs', 'Typesetting your resume + cover letter PDFs…');
   const [resumePdf, coverPdf] = await Promise.all([
     renderResumePdf(masterProfile, prior.tailored, designSpec),
     renderCoverPdf(masterProfile, prior.letterText, designSpec),
   ]);
+  broadcastFillProgress('render-pdfs',
+    `Rendered resume (${Math.round(resumePdf.length * 0.75 / 1024)}KB) and cover (${Math.round(coverPdf.length * 0.75 / 1024)}KB)`);
 
   const artifact: PreparedJob = { ...prior, resumePdf, coverPdf };
   await artifacts.saveArtifact(artifact);
 
-  broadcastFillProgress('fill');
+  const filled = Object.values(prior.valueMap).filter((e) => e.value && e.flagged !== 'sensitive').length;
+  broadcastFillProgress('fill', `Filling ${n(filled, 'field')} and attaching files on the page…`);
   // Pass the user-approved valueMap (with their edits + confirmations from the
   // Review screen) and the cached formSchema so Fill uses what the human saw,
   // not a fresh Claude re-mapping that would discard those edits.

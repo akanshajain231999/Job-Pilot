@@ -119,12 +119,22 @@ function clearProgressTimer(): void {
 }
 function setError(msg: string): void { clearProgressTimer(); state.error = msg; state.progress = null; paint(); }
 function setProgress(msg: string | null): void { clearProgressTimer(); state.progress = msg; state.error = null; paint(); }
-function setProgressStep(step: string): void {
-  const playlist = PROGRESS_LABELS[step] ?? ['Working…'];
+function setProgressStep(step: string, message?: string): void {
   clearProgressTimer();
+  state.error = null;
+  // Real-event mode: the orchestrator sent a specific message about what just
+  // happened (Claude call queued, response received, schema read, etc.). Show
+  // it verbatim — no cycling, no fake activity.
+  if (message) {
+    state.progress = message;
+    paint();
+    return;
+  }
+  // Fallback to the static playlist for steps that haven't been migrated to
+  // event-driven messages (e.g., a step kicks off without a pre-call message).
+  const playlist = PROGRESS_LABELS[step] ?? ['Working…'];
   let idx = 0;
   state.progress = playlist[0]!;
-  state.error = null;
   paint();
   if (playlist.length > 1) {
     progressTimer = setInterval(() => {
@@ -242,9 +252,9 @@ function onBroadcast(msg: unknown): void {
     }
     state.sub = 'detect'; paint();
   } else if (event.kind === 'prepare-progress') {
-    setProgressStep(event.step);
+    setProgressStep(event.step, event.message);
   } else if (event.kind === 'fill-progress') {
-    setProgressStep(event.step);
+    setProgressStep(event.step, event.message);
   }
 }
 

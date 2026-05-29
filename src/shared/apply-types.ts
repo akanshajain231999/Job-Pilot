@@ -20,10 +20,14 @@ export type PreparedJob = JobArtifact & {
   edits: Record<DirtyPath, true>;
 };
 
+// progress events now carry an optional message — when present, the controller
+// displays it verbatim (no playlist cycling). The orchestrator emits one
+// event right before each real boundary (Claude call, DOM read, etc.) and
+// one after with a result summary, so the loader reflects actual work.
 export type ApplyEvent =
   | { kind: 'tab-state'; state: TabState }
-  | { kind: 'prepare-progress'; step: 'jd' | 'tailor' | 'cover' | 'read-form' | 'map' }
-  | { kind: 'fill-progress';    step: 'render-pdfs' | 'fill' };
+  | { kind: 'prepare-progress'; step: 'jd' | 'tailor' | 'cover' | 'read-form' | 'map'; message?: string }
+  | { kind: 'fill-progress';    step: 'render-pdfs' | 'fill'; message?: string };
 
 export type ApplyBroadcast = { kind: 'apply-event'; event: ApplyEvent };
 
