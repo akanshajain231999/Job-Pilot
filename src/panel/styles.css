@@ -67,6 +67,7 @@ a.btn { display: inline-block; text-align: center; text-decoration: none; }
 .answer:first-child { border-top: 0; }
 .answer .q { font-size: 12.5px; color: var(--muted); margin-bottom: 6px; }
 .answer.flag .q { color: var(--warn); }
+.answer textarea { width: 100%; box-sizing: border-box; resize: vertical; max-height: 240px; overflow-y: auto; white-space: pre-wrap; word-wrap: break-word; font: inherit; padding: 6px 8px; }
 .pill { display: inline-block; font-size: 10.5px; padding: 1px 7px; border-radius: 99px; vertical-align: middle; margin-right: 4px; font-weight: 600; }
 .pill.ok   { background: var(--ok-soft); color: var(--ok); }
 .pill.ai   { background: var(--accent-soft); color: var(--accent); }

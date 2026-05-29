@@ -42,11 +42,13 @@ export function renderReview(root: HTMLElement, prepared: PreparedJob, masterPro
   const answersHtml = prepared.formSchema.fields.map((f) => {
     const entry = valueMap[f.selector] ?? { value: '', source: 'ai' as const };
     const inputId = `ans_${btoa(f.selector).replace(/=/g, '')}`;
-    const inputType = f.type === 'textarea' ? 'textarea' : 'input';
-    const valueAttr = inputType === 'input' ? `value="${escapeHtml(entry.value)}"` : '';
     const dataEdit = `form.${escapeHtml(f.selector)}`;
-    const inner = inputType === 'textarea' ? `<textarea id="${inputId}" data-edit="${dataEdit}" rows="3">${escapeHtml(entry.value)}</textarea>`
-                                            : `<input id="${inputId}" data-edit="${dataEdit}" ${valueAttr} />`;
+    // Always render textareas so long AI answers wrap and scroll vertically
+    // instead of getting clipped in a single-line <input>. Starting rows scales
+    // with the answer length (1 row for short, more for long, capped at 4 so
+    // tall answers scroll internally instead of pushing the page around).
+    const initialRows = Math.min(4, Math.max(1, Math.ceil(entry.value.length / 70)));
+    const inner = `<textarea id="${inputId}" data-edit="${dataEdit}" rows="${initialRows}">${escapeHtml(entry.value)}</textarea>`;
     // Show a confirm ✓ on any flagged row so the human can mark "I've reviewed
     // this, leave it as-is" without having to edit. Clears the flag, marks the
     // field dirty so Regenerate preserves it.
