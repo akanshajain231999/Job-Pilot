@@ -209,6 +209,25 @@ async function handleReopenReview(): Promise<void> {
       log.warn('clear failed', e);
     }
   }
+  // Promote anything from the last Fill that didn't actually land (unfillable
+  // failures + needsReview / sensitive flags) to a 'review' pill on the Review
+  // screen, so the user immediately sees which rows they need to fix manually
+  // instead of having to remember the Report.
+  if (state.report && state.prepared) {
+    const merged: typeof state.prepared.valueMap = { ...state.prepared.valueMap };
+    const needsAttention = [
+      ...state.report.unfillable,
+      ...state.report.needsReview,
+      ...state.report.sensitive,
+    ];
+    for (const f of needsAttention) {
+      const prior = merged[f.selector];
+      if (prior && prior.flagged !== 'review') {
+        merged[f.selector] = { ...prior, flagged: 'review' };
+      }
+    }
+    state.prepared = { ...state.prepared, valueMap: merged };
+  }
   setProgress(null);
   state.sub = 'review';
   paint();
