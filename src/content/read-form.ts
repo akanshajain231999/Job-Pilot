@@ -224,30 +224,52 @@ export async function readForm(): Promise<{
 
   // Second pass: for combobox fields where static option discovery returned
   // nothing (react-select with portal-rendered popup), open the dropdown by
-  // dispatching mousedown on the wrapper, poll for a [role="listbox"] to
-  // appear, scrape options, then close. Skipped quickly when no candidates.
+  // dispatching mousedown on the wrapper, poll for a NEW [role="listbox"] to
+  // appear (so we don't pick up a leftover listbox from the prior iteration),
+  // scrape options, then close. Each pass also waits until the listbox is
+  // confirmed closed before moving to the next field.
   const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
-  async function waitForListbox(timeoutMs: number): Promise<HTMLElement | null> {
+  async function waitForNewListbox(seen: Set<Element>, timeoutMs: number): Promise<HTMLElement | null> {
     const start = Date.now();
     while (Date.now() - start < timeoutMs) {
-      const all = document.querySelectorAll<HTMLElement>('[role="listbox"]');
-      for (const lb of all) {
+      for (const lb of Array.from(document.querySelectorAll<HTMLElement>('[role="listbox"]'))) {
+        if (seen.has(lb)) continue;
         if (lb.getClientRects().length > 0 && lb.querySelector('[role="option"]')) return lb;
       }
       await sleep(30);
     }
     return null;
   }
+  async function waitForListboxClosed(lb: HTMLElement | null, timeoutMs: number): Promise<void> {
+    if (!lb) return;
+    const start = Date.now();
+    while (Date.now() - start < timeoutMs) {
+      if (!lb.isConnected || lb.getClientRects().length === 0) return;
+      await sleep(20);
+    }
+  }
+  function closeAnyOpenListbox(input: HTMLElement): void {
+    // Multi-strategy: Escape at document level (react-select listens there for
+    // portal-rendered popups), Escape on the input, mousedown on body, blur.
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
+    document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+    (input as HTMLInputElement).blur?.();
+  }
   for (const f of fields) {
     if (f.type !== 'select' || (f.options?.length ?? 0) > 0) continue;
     const input = document.querySelector<HTMLElement>(f.selector);
     if (!input) continue;
     const wrapper = (input.closest('[role="combobox"], .Select, [class*="select__"], [class*="Select"]') as HTMLElement) ?? input.parentElement!;
+    // Snapshot any listboxes already in the DOM so we only consider NEW ones
+    // (a stale popup leftover from a previous iteration must not be reused).
+    const seenBefore = new Set<Element>(document.querySelectorAll('[role="listbox"]'));
+    let lb: HTMLElement | null = null;
     try {
       input.focus();
       wrapper.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
       wrapper.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0 }));
-      const lb = await waitForListbox(500);
+      lb = await waitForNewListbox(seenBefore, 500);
       if (lb) {
         const items = Array.from(lb.querySelectorAll<HTMLElement>('[role="option"]'));
         const opts = items
@@ -259,11 +281,8 @@ export async function readForm(): Promise<{
         if (opts.length) f.options = opts;
       }
     } finally {
-      // Close: Escape on the input, then blur. Some libraries listen to one
-      // or the other; firing both is harmless.
-      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
-      (input as HTMLInputElement).blur?.();
-      await sleep(20);
+      closeAnyOpenListbox(input);
+      await waitForListboxClosed(lb, 300);
     }
   }
 

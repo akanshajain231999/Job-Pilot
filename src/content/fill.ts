@@ -21,15 +21,24 @@ export async function fillFields(valueMap: Record<string, { value: string; flagg
   // the source of truth). The reliable mechanism is the same one a human uses:
   // click the wrapper to open the popup, click the matching option.
   const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
-  async function waitForListbox(timeoutMs: number): Promise<HTMLElement | null> {
+  async function waitForNewListbox(seen: Set<Element>, timeoutMs: number): Promise<HTMLElement | null> {
     const start = Date.now();
     while (Date.now() - start < timeoutMs) {
       for (const lb of Array.from(document.querySelectorAll<HTMLElement>('[role="listbox"]'))) {
+        if (seen.has(lb)) continue;
         if (lb.getClientRects().length > 0 && lb.querySelector('[role="option"]')) return lb;
       }
       await sleep(30);
     }
     return null;
+  }
+  async function waitForListboxClosed(lb: HTMLElement | null, timeoutMs: number): Promise<void> {
+    if (!lb) return;
+    const start = Date.now();
+    while (Date.now() - start < timeoutMs) {
+      if (!lb.isConnected || lb.getClientRects().length === 0) return;
+      await sleep(20);
+    }
   }
   function isComboboxInput(el: HTMLElement): boolean {
     if (el.tagName !== 'INPUT') return false;
@@ -40,17 +49,18 @@ export async function fillFields(valueMap: Record<string, { value: string; flagg
   }
   async function fillCombobox(input: HTMLElement, want: string): Promise<{ ok: boolean; reason?: string }> {
     const wrapper = (input.closest('[role="combobox"], .Select, [class*="select__"], [class*="Select"]') as HTMLElement) ?? input.parentElement!;
+    const seenBefore = new Set<Element>(document.querySelectorAll('[role="listbox"]'));
     (input as HTMLInputElement).focus();
     wrapper.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
     wrapper.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0 }));
-    const lb = await waitForListbox(600);
+    const lb = await waitForNewListbox(seenBefore, 600);
     if (!lb) {
-      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      (input as HTMLInputElement).blur?.();
       return { ok: false, reason: 'combobox did not open' };
     }
     const wantLower = want.toLowerCase().trim();
     const opts = Array.from(lb.querySelectorAll<HTMLElement>('[role="option"]'));
-    // Exact text/value match -> case-insensitive -> substring (either direction).
     const exact = opts.find((o) => (o.textContent ?? '').trim() === want || o.getAttribute('data-value') === want);
     const ci = exact ?? opts.find((o) => {
       const txt = (o.textContent ?? '').trim().toLowerCase();
@@ -61,11 +71,14 @@ export async function fillFields(valueMap: Record<string, { value: string; flagg
       return txt.length >= 2 && (txt.includes(wantLower) || wantLower.includes(txt));
     });
     if (!sub) {
-      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+      (input as HTMLInputElement).blur?.();
+      await waitForListboxClosed(lb, 300);
       return { ok: false, reason: 'no matching option in dropdown' };
     }
     sub.click();
-    await sleep(40);
+    await waitForListboxClosed(lb, 300);
     return { ok: true };
   }
 

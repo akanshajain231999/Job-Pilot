@@ -109,11 +109,15 @@ export async function mapFields(
     if (d) {
       const raw = demographicValue(d, profile);
       if (!raw) { valueMap[field.selector] = { value: '', source: 'profile', flagged: 'sensitive' }; continue; }
-      // Coerce to a real form option when one is offered; review-pill always.
+      // Coerce to a real form option when we have them. If options are missing
+      // (combobox we couldn't scrape) or no option matched, still preserve the
+      // user's stored answer as the value so they see it on Review. Blanking
+      // a known-good profile answer is worse than showing it with the review
+      // pill — they can always click ✓ confirm to accept.
       const { value, ok } = coerceOption(field, raw);
       valueMap[field.selector] = ok && value
         ? { value, source: 'profile', flagged: 'review' }
-        : { value: '', source: 'profile', flagged: 'review' };
+        : { value: raw, source: 'profile', flagged: 'review' };
       continue;
     }
     const c = matchCanonical(field);
