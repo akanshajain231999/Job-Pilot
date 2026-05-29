@@ -63,6 +63,31 @@ describe('clearFields', () => {
     ]);
   });
 
+  it('clicks a React-rendered "✕" remove button near each file input (Greenhouse-style chip)', () => {
+    document.querySelector('form#application_form')!.insertAdjacentHTML('beforeend', `
+      <div class="attached">
+        <input type="file" id="resume_input" />
+        <span class="filename">resume.pdf</span>
+        <button type="button" id="resume_remove" aria-label="Remove file">×</button>
+      </div>`);
+    let clicked = false;
+    document.querySelector<HTMLButtonElement>('#resume_remove')!.onclick = () => { clicked = true; };
+    clearFields({ fieldSelectors: [], fileSelectors: ['#resume_input'] });
+    expect(clicked).toBe(true);
+  });
+
+  it('also picks up buttons labeled "Remove" / class containing "remove"', () => {
+    document.querySelector('form#application_form')!.insertAdjacentHTML('beforeend', `
+      <div>
+        <input type="file" id="cover_input" />
+        <button type="button" id="cover_remove" class="attachment-remove">Remove</button>
+      </div>`);
+    let clicked = false;
+    document.querySelector<HTMLButtonElement>('#cover_remove')!.onclick = () => { clicked = true; };
+    clearFields({ fieldSelectors: [], fileSelectors: ['#cover_input'] });
+    expect(clicked).toBe(true);
+  });
+
   it('dispatches input + change events so framework listeners pick up the clear', () => {
     const input = document.querySelector('#first_name') as HTMLInputElement;
     input.value = 'X';

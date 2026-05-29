@@ -78,14 +78,46 @@ export function clearFields(arg: { fieldSelectors: string[]; fileSelectors: stri
     }
   }
 
+  // For React-controlled file widgets (Greenhouse, Lever, Workday) the visible
+  // "resume.pdf ✕" chip is rendered from React state, not from input.files.
+  // Setting input.files = new DataTransfer().files clears the DOM input but
+  // leaves the chip on screen because React doesn't see the change event for
+  // file inputs as authoritative. The reliable mechanism is to find the × /
+  // remove button their UI exposes and click it — that's the affordance their
+  // own state listens to.
+  function findRemoveButtonNear(input: HTMLElement): HTMLElement | null {
+    let parent: HTMLElement | null = input.parentElement;
+    for (let d = 0; parent && d < 6; d++, parent = parent.parentElement) {
+      const candidates = parent.querySelectorAll<HTMLElement>('button, [role="button"], a[href="#"]');
+      for (const c of candidates) {
+        const text = (c.textContent || '').trim();
+        const cls = (typeof c.className === 'string' ? c.className : '').toLowerCase();
+        const aria = (c.getAttribute('aria-label') || '').toLowerCase();
+        const title = (c.getAttribute('title') || '').toLowerCase();
+        const data = (c.getAttribute('data-action') || '').toLowerCase();
+        // ASCII x/X, multiplication sign ×, en-dash —, or a label/class
+        // mentioning remove / delete / clear / close / detach / unattach.
+        if (/^[×xX×✕✖]$/.test(text)) return c;
+        if (/\b(remove|delete|clear|detach|unattach)\b/.test(`${aria} ${cls} ${title} ${data}`)) return c;
+      }
+    }
+    return null;
+  }
+
   for (const sel of arg.fileSelectors) {
     try {
       const input = document.querySelector(sel) as HTMLInputElement | null;
       if (!input) { results.push({ selector: sel, status: 'failed' }); continue; }
-      const dt = new DataTransfer();
-      input.files = dt.files;
-      input.dispatchEvent(new Event('input', { bubbles: true }));
-      input.dispatchEvent(new Event('change', { bubbles: true }));
+      // 1. Click the React-controlled remove affordance if present.
+      const removeBtn = findRemoveButtonNear(input);
+      if (removeBtn) removeBtn.click();
+      // 2. Also clear input.files for non-React forms / belt-and-suspenders.
+      try {
+        const dt = new DataTransfer();
+        input.files = dt.files;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+      } catch { /* input may have been removed by the click above */ }
       results.push({ selector: sel, status: 'cleared' });
     } catch {
       results.push({ selector: sel, status: 'failed' });
