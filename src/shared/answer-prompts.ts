@@ -8,6 +8,7 @@
 
 import type { MasterProfile } from './types';
 import type { FormFieldSchema } from './form-types';
+import { stripJdBoilerplate } from './jd-clean';
 
 const TYPE_FORMAT_RULES = [
   '- type "number": answer with digits only — e.g. "5", NOT "5 years". Use the profile\'s actual numeric value (years of experience, etc.). If unsure, confidence 0.',
@@ -67,7 +68,7 @@ export function customQuestionsPrompt(
     guidanceBlock,
     `CANDIDATE PROFILE:\n${JSON.stringify(profileView, null, 2)}`,
     '',
-    `JOB DESCRIPTION:\n${jdText.slice(0, 6000)}`,
+    `JOB DESCRIPTION:\n${stripJdBoilerplate(jdText).slice(0, 6000)}`,
     '',
     `QUESTIONS:\n${JSON.stringify(qs, null, 2)}`,
   ].join('\n');

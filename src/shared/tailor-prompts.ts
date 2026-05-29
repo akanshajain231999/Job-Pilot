@@ -35,6 +35,8 @@ function profileForPrompt(p: MasterProfile) {
   };
 }
 
+import { stripJdBoilerplate } from './jd-clean';
+
 export function tailorResumePrompt(
   profile: MasterProfile,
   jdText: string,
@@ -47,7 +49,7 @@ ${JSON.stringify(profileForPrompt(profile), null, 2)}
 
 JOB DESCRIPTION:
 """
-${jdText.trim()}
+${stripJdBoilerplate(jdText)}
 """
 
 Return ONLY a single JSON object — no prose, no code fences — with exactly:
@@ -84,7 +86,7 @@ ${JSON.stringify(profileForPrompt(profile), null, 2)}
 
 JOB DESCRIPTION:
 """
-${jdText.trim()}
+${stripJdBoilerplate(jdText)}
 """
 
 Write 3–4 short body paragraphs (no greeting, no sign-off, no date — the

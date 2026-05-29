@@ -219,6 +219,12 @@ export function renderReview(root: HTMLElement, prepared: PreparedJob, masterPro
     btn.textContent = '⋯';
     try {
       const next = await h.onRegenerateField(sel, hint);
+      // Defensive: if the background returned nothing (e.g., stale extension
+      // before reload, switch case missing) treat it as an error instead of
+      // crashing on `next.value`.
+      if (!next || typeof next.value !== 'string') {
+        throw new Error('No answer returned. Reload the extension at chrome://extensions and try again.');
+      }
       valueMap[sel] = next;
       h.onEdit(`form.${sel}`); h.onChange({ valueMap });
       input.value = next.value;
