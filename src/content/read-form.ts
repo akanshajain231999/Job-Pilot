@@ -117,8 +117,12 @@ export function readForm(): {
       const rawType = (el.getAttribute('type') || 'text').toLowerCase();
       if (SKIP_INPUT_TYPES.has(rawType)) continue;
     }
-    if (!isVisible(el as HTMLElement)) continue;
     const type = typeOf(el);
+    // File inputs are routinely CSS-hidden behind a styled drop-zone overlay
+    // (Greenhouse, Lever, Workday all do this). They still need to be tracked
+    // for attach AND for clear-on-Re-open-Review — so skip the visibility
+    // filter for them.
+    if (type !== 'file' && !isVisible(el as HTMLElement)) continue;
     if (type === 'file') {
       fileInputs.push({ selector: sel(el), label: labelFor(el), accept: el.getAttribute('accept') || '' });
       continue;

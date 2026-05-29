@@ -58,6 +58,18 @@ describe('readForm (defensive cases)', () => {
     expect(names).toEqual(['addr', 'phone']);
   });
 
+  it('still tracks CSS-hidden file inputs (drop-zone overlays hide them by design)', () => {
+    document.documentElement.innerHTML = `<form id="application_form">
+      <label class="dropzone" for="resume">Drop a resume…</label>
+      <input type="file" id="resume" name="resume" style="display: none" />
+      <input type="text" id="other" name="other" />
+    </form>`;
+    const { fields, fileInputs } = readForm();
+    expect(fileInputs.map((f) => f.selector)).toContain('#resume');
+    // The text input is visible; the file input is hidden but still tracked.
+    expect(fields.find((f) => f.name === 'other')).toBeTruthy();
+  });
+
   it('skips orphan inputs with no label and no name/id', () => {
     document.documentElement.innerHTML = `<form id="application_form">
       <input type="text" />
