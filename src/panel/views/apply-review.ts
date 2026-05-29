@@ -92,7 +92,7 @@ export function renderReview(root: HTMLElement, prepared: PreparedJob, masterPro
 
     <div class="card">
       <div class="card-head">
-        <h3>Form answers</h3>
+        <h3>Application questions &amp; your answers</h3>
         <button id="confirm-all" type="button" class="btn ghost btn-sm">✓ Confirm all flagged</button>
       </div>
       ${answersHtml || '<p class="hint">No form fields read from this page.</p>'}
