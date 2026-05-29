@@ -37,7 +37,8 @@ vi.mock('../../src/background/fill-coordinator', () => ({
   runtime:   { sendMessage: vi.fn(async () => {}) },
 };
 
-import { prepareApplication } from '../../src/background/apply-orchestrator';
+import { prepareApplication, regenerateAnswer } from '../../src/background/apply-orchestrator';
+import { mapFields } from '../../src/background/form-mapper';
 
 describe('prepareApplication', () => {
   beforeEach(() => { vi.clearAllMocks(); });
@@ -51,5 +52,35 @@ describe('prepareApplication', () => {
     expect(prepared.formSchema).toMatchObject({ url: 'u', fields: [], fileInputs: [] });
     expect(prepared.edits).toEqual({});
     expect(prepared.preparedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+  });
+});
+
+describe('regenerateAnswer', () => {
+  beforeEach(() => { vi.clearAllMocks(); });
+
+  it('wraps the field in a 1-element schema and returns the entry from mapFields', async () => {
+    vi.mocked(mapFields).mockResolvedValueOnce({
+      '#why': { value: 'Because the mission resonates.', source: 'ai', confidence: 0.85 },
+    } as any);
+    const field = {
+      selector: '#why', label: 'Why do you want to work here?', name: 'why',
+      type: 'textarea' as const, required: true,
+    };
+    const out = await regenerateAnswer(field, 'JD text body');
+    expect(out).toEqual({ value: 'Because the mission resonates.', source: 'ai', confidence: 0.85 });
+    // mapFields was called with exactly this one field, plus a synthetic artifact
+    // carrying our jdText (so prompts include the right JD context).
+    const callArgs = vi.mocked(mapFields).mock.calls[0];
+    expect(callArgs).toBeTruthy();
+    expect(callArgs![0].fields).toEqual([field]);
+    expect(callArgs![0].fileInputs).toEqual([]);
+    expect(callArgs![2].jdText).toBe('JD text body');
+  });
+
+  it('falls back to a review-flagged blank entry when mapFields returns no key', async () => {
+    vi.mocked(mapFields).mockResolvedValueOnce({} as any);
+    const field = { selector: '#x', label: 'X', name: 'x', type: 'text' as const, required: false };
+    const out = await regenerateAnswer(field, 'jd');
+    expect(out).toEqual({ value: '', source: 'ai', confidence: 0, flagged: 'review' });
   });
 });

@@ -35,6 +35,14 @@ const schema: FormSchema = {
     { selector: '[name="auth_radio"]', label: 'Authorized to work?', name: 'auth_radio', type: 'radio', required: false, options: [{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }] },
     { selector: '#years_python', label: 'Years of Python', name: 'years_python', type: 'text', required: true },
     { selector: '#custom_42', label: 'Why do you want to work here?', name: 'custom_42', type: 'textarea', required: true },
+    // Greenhouse-style phone-country widget — small select labeled "Country"
+    // with options carrying dialing codes. Mapper should resolve from
+    // profile.contact.phone's leading "+1", not profile.contact.country.
+    { selector: '#country', label: 'Country', name: 'country', type: 'select', required: false, options: [
+      { value: 'us', label: 'United States (+1)' },
+      { value: 'gb', label: 'United Kingdom (+44)' },
+      { value: 'in', label: 'India (+91)' },
+    ] },
   ],
 };
 
@@ -56,6 +64,10 @@ describe('mapFields', () => {
   it('uses AI answers for non-demographic custom questions, with confidence flags', () => {
     expect(vm['#years_python']).toMatchObject({ value: '5', source: 'ai', flagged: 'review' }); // 0.4 < 0.7
     expect(vm['#custom_42']!.value).toContain('mission');
+  });
+  it('resolves the Greenhouse "Country" phone-code widget from the user phone dialing code', () => {
+    // profile.contact.phone = '+1 555' -> '+1' -> "United States (+1)" option value "us"
+    expect(vm['#country']).toEqual({ value: 'us', source: 'profile' });
   });
 });
 

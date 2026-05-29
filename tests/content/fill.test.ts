@@ -2,7 +2,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fillFields } from '../../src/content/fill';
+import { fillFields, clearFields } from '../../src/content/fill';
 
 beforeEach(() => {
   document.documentElement.innerHTML = readFileSync(
@@ -25,5 +25,52 @@ describe('fillFields', () => {
     expect(status('#first_name')).toBe('filled');
     expect(status('#gender')).toBe('skipped');
     expect(status('#missing')).toBe('failed');
+  });
+});
+
+describe('clearFields', () => {
+  it('empties text/textarea, unchecks radios + checkboxes', () => {
+    (document.querySelector('#first_name') as HTMLInputElement).value = 'Akansha';
+    (document.querySelector('#custom_42') as HTMLTextAreaElement).value = 'Because mission.';
+    const yesRadio = document.querySelector('input[name="auth_radio"][value="yes"]') as HTMLInputElement;
+    yesRadio.checked = true;
+    document.querySelector('form#application_form')!
+      .insertAdjacentHTML('beforeend', `<input type="checkbox" id="agree" />`);
+    (document.querySelector('#agree') as HTMLInputElement).checked = true;
+
+    const results = clearFields({
+      fieldSelectors: ['#first_name', '#custom_42', '[name="auth_radio"]', '#agree', '#missing'],
+      fileSelectors: [],
+    });
+
+    expect((document.querySelector('#first_name') as HTMLInputElement).value).toBe('');
+    expect((document.querySelector('#custom_42') as HTMLTextAreaElement).value).toBe('');
+    expect(yesRadio.checked).toBe(false);
+    expect((document.querySelector('#agree') as HTMLInputElement).checked).toBe(false);
+
+    const status = (s: string) => results.find((r) => r.selector === s)?.status;
+    expect(status('#first_name')).toBe('cleared');
+    expect(status('[name="auth_radio"]')).toBe('cleared');
+    expect(status('#agree')).toBe('cleared');
+    expect(status('#missing')).toBe('failed');
+  });
+
+  it('returns failed for missing file-input selectors (file clear itself uses DataTransfer which jsdom lacks)', () => {
+    const results = clearFields({ fieldSelectors: [], fileSelectors: ['#nope', '#also_missing'] });
+    expect(results).toEqual([
+      { selector: '#nope', status: 'failed' },
+      { selector: '#also_missing', status: 'failed' },
+    ]);
+  });
+
+  it('dispatches input + change events so framework listeners pick up the clear', () => {
+    const input = document.querySelector('#first_name') as HTMLInputElement;
+    input.value = 'X';
+    let inputFires = 0, changeFires = 0;
+    input.addEventListener('input', () => inputFires++);
+    input.addEventListener('change', () => changeFires++);
+    clearFields({ fieldSelectors: ['#first_name'], fileSelectors: [] });
+    expect(inputFires).toBeGreaterThan(0);
+    expect(changeFires).toBeGreaterThan(0);
   });
 });
