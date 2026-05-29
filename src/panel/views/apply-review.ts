@@ -46,8 +46,14 @@ export function renderReview(root: HTMLElement, prepared: PreparedJob, masterPro
     const dataEdit = `form.${escapeHtml(f.selector)}`;
     const inner = inputType === 'textarea' ? `<textarea id="${inputId}" data-edit="${dataEdit}" rows="3">${escapeHtml(entry.value)}</textarea>`
                                             : `<input id="${inputId}" data-edit="${dataEdit}" ${valueAttr} />`;
-    return `<div class="answer ${entry.flagged ? 'flag' : ''}">
-      <div class="q">${answerPillHtml(entry)} ${escapeHtml(f.label || f.name)}</div>
+    // Show a confirm ✓ on any flagged row so the human can mark "I've reviewed
+    // this, leave it as-is" without having to edit. Clears the flag, marks the
+    // field dirty so Regenerate preserves it.
+    const confirmBtn = entry.flagged
+      ? `<button type="button" class="confirm-btn" data-confirm-id="${inputId}" title="Confirm — I've reviewed this">✓</button>`
+      : '';
+    return `<div class="answer ${entry.flagged ? 'flag' : ''}" data-row-id="${inputId}">
+      <div class="q">${answerPillHtml(entry)} ${escapeHtml(f.label || f.name)}${confirmBtn}</div>
       ${inner}
     </div>`;
   }).join('');
@@ -123,6 +129,29 @@ export function renderReview(root: HTMLElement, prepared: PreparedJob, masterPro
       const sel = path.slice('form.'.length);
       valueMap[sel] = { ...(valueMap[sel] ?? { source: 'ai' as const, value: '' }), value: ctrl.value };
       h.onEdit(path); h.onChange({ valueMap });
+    };
+  });
+
+  // Confirm-low-confidence buttons. Click clears the 'review'/'sensitive' flag,
+  // marks the field dirty so Regenerate preserves the human's confirmation, and
+  // updates the row UI in-place (no full re-render).
+  root.querySelectorAll<HTMLButtonElement>('button[data-confirm-id]').forEach((btn) => {
+    btn.onclick = () => {
+      const rowId = btn.dataset.confirmId!;
+      const row = root.querySelector<HTMLDivElement>(`div[data-row-id="${rowId}"]`);
+      const input = root.querySelector<HTMLInputElement | HTMLTextAreaElement>(`#${rowId}`);
+      if (!row || !input) return;
+      const sel = (input.dataset.edit ?? '').slice('form.'.length);
+      if (!sel) return;
+      const prior = valueMap[sel] ?? { source: 'ai' as const, value: '' };
+      const next = { ...prior, flagged: undefined };
+      valueMap[sel] = next;
+      h.onEdit(`form.${sel}`); h.onChange({ valueMap });
+      // Update the row without re-rendering: replace the pill, drop .flag, remove the button.
+      row.classList.remove('flag');
+      const pill = row.querySelector<HTMLSpanElement>('.pill');
+      if (pill) pill.outerHTML = answerPillHtml(next);
+      btn.remove();
     };
   });
 
