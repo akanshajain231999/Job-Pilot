@@ -118,8 +118,20 @@ export async function fillFields(valueMap: Record<string, { value: string; flagg
         // Prefer an option whose label contains the want string; else first.
         const wantLower = want.toLowerCase();
         const match = opts.find((o) => (o.textContent ?? '').toLowerCase().includes(wantLower)) ?? opts[0]!;
-        match.click();
-        await sleep(60);
+        // Google Places-style autocompletes commit selection on MOUSEDOWN
+        // (so the input doesn't blur before the option registers). Plain
+        // .click() fires AFTER blur and the option may already be detached.
+        // Also send Enter on the input — works when the first option is
+        // auto-highlighted. Multi-event coverage so libraries that listen on
+        // any of these still see the select.
+        match.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+        match.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0 }));
+        try { match.click(); } catch { /* node may already be detached */ }
+        // Belt-and-suspenders: Enter on the focused input commits the
+        // currently-highlighted option in most typeahead implementations.
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }));
+        input.dispatchEvent(new KeyboardEvent('keyup',   { key: 'Enter', code: 'Enter', bubbles: true }));
+        await sleep(80);
         return { ok: true };
       }
       await sleep(40);
