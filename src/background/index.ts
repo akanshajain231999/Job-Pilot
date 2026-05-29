@@ -8,7 +8,7 @@ import { tailorResume, writeCoverLetter } from './tailor';
 import { renderResumePdf, renderCoverPdf } from './pdf-renderer';
 import { createLogger, initDebugFromStorage } from '../shared/logger';
 import { detectInTab, fillApplicationPage, clearApplicationPage } from './fill-coordinator';
-import { prepareApplication, regeneratePreparation, fillNow } from './apply-orchestrator';
+import { prepareApplication, regeneratePreparation, fillNow, regenerateAnswer } from './apply-orchestrator';
 import './ats-state'; // side-effect: attaches tab listeners at top level
 import { getCurrentTabState } from './ats-state';
 
@@ -76,6 +76,12 @@ async function handle(msg: Message): Promise<unknown> {
     case 'prepareApplication':    return prepareApplication(msg.tabId, msg.url);
     case 'regeneratePreparation': return regeneratePreparation(msg.prior);
     case 'fillNow':               return fillNow(msg.tabId, msg.url, msg.prior);
+    case 'clearAppliedFields': {
+      const origin = new URL(msg.url).origin + '/*';
+      await clearApplicationPage(msg.tabId, origin, msg.schema);
+      return null;
+    }
+    case 'regenerateAnswer':      return regenerateAnswer(msg.field, msg.jdText);
     case 'getDebug':       return storage.getDebug();
     case 'setDebug':       await storage.setDebugMode(msg.on); return null;
   }
