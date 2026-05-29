@@ -35,17 +35,9 @@ export function renderResume(root: HTMLElement): void {
       <div id="loading" class="spinner" hidden></div>
     </div>`;
 
-  // Playlist cycled during the parse call so the user sees concrete activity
-  // (mirrors the apply-flow progress UX). Each line reflects something the
-  // parse prompt is actually asking Claude to extract.
-  const PARSE_MESSAGES = [
-    'Parsing your resume with Claude…',
-    'Reading contact info and links…',
-    'Extracting your roles and responsibilities…',
-    'Identifying skills and projects…',
-    'Inferring layout — fonts, accent color, sections…',
-    'Assembling your master profile…',
-  ];
+  // The parse call now streams; profile-parser broadcasts real parse-progress
+  // events as each top-level JSON key surfaces in the model's response. We
+  // listen here and display the latest event verbatim — no fake cycling.
 
   const fileInput = root.querySelector<HTMLInputElement>('#file')!;
   const chip = root.querySelector<HTMLDivElement>('#chip')!;
@@ -68,12 +60,14 @@ export function renderResume(root: HTMLElement): void {
     err.hidden = true;
     if (!pdfBase64) return;
     go.disabled = true; loading.hidden = false;
-    let msgIdx = 0;
-    loading.textContent = PARSE_MESSAGES[0]!;
-    const cycleTimer = setInterval(() => {
-      msgIdx = (msgIdx + 1) % PARSE_MESSAGES.length;
-      loading.textContent = PARSE_MESSAGES[msgIdx]!;
-    }, 1700);
+    loading.textContent = 'Preparing the request…';
+    const progressListener = (msg: unknown): void => {
+      const m = msg as { kind?: string; message?: string } | undefined;
+      if (m?.kind === 'parse-progress' && typeof m.message === 'string') {
+        loading.textContent = m.message;
+      }
+    };
+    chrome.runtime.onMessage.addListener(progressListener);
     try {
       const parsed = await send<ParsedResume>({ type: 'parseResume', pdfBase64 });
       const linkedin = root.querySelector<HTMLInputElement>('#linkedin')!.value.trim();
@@ -90,7 +84,7 @@ export function renderResume(root: HTMLElement): void {
       manual.onclick = () => { setupCtx.parsed = null; navigate('review'); };
       err.after(manual);
     } finally {
-      clearInterval(cycleTimer);
+      chrome.runtime.onMessage.removeListener(progressListener);
       go.disabled = false; loading.hidden = true;
     }
   };
