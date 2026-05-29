@@ -1,4 +1,4 @@
-import { send } from '../app';
+import { send, navigate } from '../app';
 import type { StoredProfile } from '../../shared/types';
 
 export async function renderSettings(root: HTMLElement): Promise<void> {
@@ -14,7 +14,9 @@ export async function renderSettings(root: HTMLElement): Promise<void> {
       <h2>Settings</h2>
       <div class="card"><h3>Account</h3>
         <div class="toggle"><div><div>Anthropic API key</div><div class="hint">${masked}</div></div></div>
-        <div class="toggle"><div><div>Master profile</div><div class="hint">${profile?.masterProfile.contact.name ?? 'none'}</div></div></div>
+        <div class="toggle"><div><div>Master profile</div><div class="hint">${profile?.masterProfile.contact.name ?? 'none'}</div></div>
+          <button id="edit-profile-btn" class="btn ghost" style="width:auto;padding:4px 10px;font-size:12px">Edit</button>
+        </div>
       </div>
       <div class="card"><h3>Developer</h3>
         <div class="toggle"><div><div>Debug mode</div><div class="hint">Print every log to the Chrome console</div></div>
@@ -27,4 +29,6 @@ export async function renderSettings(root: HTMLElement): Promise<void> {
     sw.classList.toggle('on', on);
     await send({ type: 'setDebug', on });
   };
+  const editBtn = root.querySelector<HTMLButtonElement>('#edit-profile-btn');
+  if (editBtn) editBtn.onclick = () => navigate('edit-profile');
 }
