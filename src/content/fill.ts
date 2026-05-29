@@ -11,6 +11,11 @@ export async function fillFields(
   // (which mixes canonical fills with AI-answered fills from Claude's response
   // order — visually jumping around the form). Backward compatible.
   orderedSelectors?: string[],
+  // Optional fallback hints: selector -> { label, name }. Used when the
+  // primary CSS selector fails (e.g., React re-rendered between read and fill,
+  // shifting an nth-of-type chain). Re-finds the control by `name` attribute
+  // first, then by visible label text. Generic; no site-specific hacks.
+  selectorHints?: Record<string, { label?: string; name?: string }>,
 ):
   Promise<{ selector: string; label: string; status: 'filled' | 'skipped' | 'failed'; reason?: string }[]> {
 
@@ -105,54 +110,88 @@ export async function fillFields(
   // Type-then-pick fallback for autocomplete inputs that only render their
   // listbox AFTER user input (Google Places, async-search comboboxes). Sets
   // the input value via the native setter so React's _valueTracker fires the
-  // change correctly, waits for suggestions, clicks the first one.
+  // change correctly, waits for suggestions, clicks the matching one.
+  //
+  // Scans BOTH WAI-ARIA listboxes ([role="listbox"] > [role="option"]) AND
+  // Google Places' .pac-container > .pac-item (which is the dominant location-
+  // autocomplete widget on Greenhouse, Lever, Ashby, Workable, etc.). Places
+  // does NOT use ARIA roles — its suggestions live in a fixed-position div
+  // appended to <body>, so a [role="listbox"]-only scan never finds them.
+  type AutoMatch = { option: HTMLElement; isPlaces: boolean };
+  function findAutocompleteOption(
+    seenAriaBoxes: Set<Element>,
+    seenPacBoxes: Set<Element>,
+    want: string,
+  ): AutoMatch | null {
+    const wantLower = want.toLowerCase();
+    const pickClosest = (els: HTMLElement[]): HTMLElement => {
+      return els.find((o) => (o.textContent ?? '').toLowerCase().includes(wantLower)) ?? els[0]!;
+    };
+    // 1. WAI-ARIA listboxes (react-select, Downshift, MUI Autocomplete, etc.)
+    for (const lb of Array.from(document.querySelectorAll<HTMLElement>('[role="listbox"]'))) {
+      if (seenAriaBoxes.has(lb)) continue;
+      if (lb.getClientRects().length === 0) continue;
+      const opts = Array.from(lb.querySelectorAll<HTMLElement>('[role="option"]'));
+      if (opts.length) return { option: pickClosest(opts), isPlaces: false };
+    }
+    // 2. Google Places — .pac-container is appended to <body>, suggestions are
+    //    .pac-item divs. Places listens for MOUSEDOWN on .pac-item with real
+    //    clientX/clientY; click() alone won't commit. No ARIA roles at all.
+    for (const pac of Array.from(document.querySelectorAll<HTMLElement>('.pac-container'))) {
+      if (seenPacBoxes.has(pac)) continue;
+      if (pac.getClientRects().length === 0) continue;
+      const items = Array.from(pac.querySelectorAll<HTMLElement>('.pac-item'));
+      if (items.length) return { option: pickClosest(items), isPlaces: true };
+    }
+    return null;
+  }
   async function fillAutocomplete(input: HTMLElement, want: string): Promise<{ ok: boolean; reason?: string }> {
     if (input.tagName !== 'INPUT' && input.tagName !== 'TEXTAREA') return { ok: false, reason: 'not a typeable input' };
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
       ?? Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set;
-    const seenBefore = new Set<Element>(document.querySelectorAll('[role="listbox"]'));
+    const seenAriaBoxes = new Set<Element>(document.querySelectorAll('[role="listbox"]'));
+    const seenPacBoxes = new Set<Element>(document.querySelectorAll('.pac-container'));
     (input as HTMLInputElement).focus();
+    // Some libraries (Places included) require a real key path. Set the value,
+    // then dispatch keydown+input+keyup so framework state listeners see input
+    // as keystroke-driven, not paste-driven.
     if (setter) setter.call(input, want); else (input as HTMLInputElement).value = want;
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: want.slice(-1), bubbles: true }));
     input.dispatchEvent(new InputEvent('input', { bubbles: true, data: want, inputType: 'insertText' }));
+    input.dispatchEvent(new KeyboardEvent('keyup', { key: want.slice(-1), bubbles: true }));
     input.dispatchEvent(new Event('change', { bubbles: true }));
-    // Wait for async results (Places API ~300-700ms typical).
+    // Wait for async results — Places typically 300-900ms, react-select usually
+    // synchronous but allow generous headroom.
     const start = Date.now();
-    while (Date.now() - start < 1500) {
-      for (const lb of Array.from(document.querySelectorAll<HTMLElement>('[role="listbox"]'))) {
-        if (seenBefore.has(lb)) continue;
-        if (lb.getClientRects().length === 0) continue;
-        const opts = Array.from(lb.querySelectorAll<HTMLElement>('[role="option"]'));
-        if (opts.length === 0) continue;
-        // Prefer an option whose label contains the want string; else first.
-        const wantLower = want.toLowerCase();
-        const match = opts.find((o) => (o.textContent ?? '').toLowerCase().includes(wantLower)) ?? opts[0]!;
-        // Google Places (and similar typeaheads) commit selection on MOUSEDOWN
-        // — they intentionally listen there so the input doesn't blur before
-        // the option registers. They also typically check the event's
-        // clientX/clientY to verify the click landed inside the option, so we
-        // build events with real coordinates. Try pointer-down/up, mouse-
-        // down/up, click, AND Enter on the input. Whichever the library is
-        // wired to, at least one lands.
-        const rect = match.getBoundingClientRect();
+    while (Date.now() - start < 2500) {
+      const match = findAutocompleteOption(seenAriaBoxes, seenPacBoxes, want);
+      if (match) {
+        const { option, isPlaces } = match;
+        const rect = option.getBoundingClientRect();
         const init = {
           bubbles: true, cancelable: true, view: window, button: 0,
           clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2,
         };
-        try { match.dispatchEvent(new PointerEvent('pointerdown', init)); } catch { /* older browsers */ }
-        match.dispatchEvent(new MouseEvent('mousedown', init));
-        try { match.dispatchEvent(new PointerEvent('pointerup', init)); } catch { /* older browsers */ }
-        match.dispatchEvent(new MouseEvent('mouseup', init));
-        try { match.click(); } catch { /* node may already be detached */ }
-        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }));
-        input.dispatchEvent(new KeyboardEvent('keyup',   { key: 'Enter', code: 'Enter', bubbles: true }));
-        await sleep(120);
+        // Both react-select and Google Places commit on mousedown (Places
+        // intentionally so the input doesn't blur first). Fire the full event
+        // sequence with coordinates; for Places the mousedown is what counts.
+        try { option.dispatchEvent(new PointerEvent('pointerdown', init)); } catch { /* older browsers */ }
+        option.dispatchEvent(new MouseEvent('mousedown', init));
+        try { option.dispatchEvent(new PointerEvent('pointerup', init)); } catch { /* older browsers */ }
+        option.dispatchEvent(new MouseEvent('mouseup', init));
+        try { option.click(); } catch { /* node may already be detached */ }
+        if (!isPlaces) {
+          // For ARIA combobox libs, Enter on the input commits the highlighted
+          // option. Places ignores this (already committed via mousedown).
+          input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }));
+          input.dispatchEvent(new KeyboardEvent('keyup',   { key: 'Enter', code: 'Enter', bubbles: true }));
+        }
+        await sleep(150);
         return { ok: true };
       }
       await sleep(40);
     }
-    // No suggestions appeared. The typed text is at least sitting in the
-    // input — better than nothing for fields that accept raw text too.
-    return { ok: true, reason: 'no autocomplete suggestions; typed text left in input' };
+    return { ok: false, reason: 'no autocomplete suggestions appeared after typing' };
   }
 
   async function fillCombobox(input: HTMLElement, want: string): Promise<{ ok: boolean; reason?: string }> {
@@ -189,6 +228,45 @@ export async function fillFields(
     return { ok: true };
   }
 
+  // Fallback finder: when the read-time selector misses (DOM shifted, React
+  // re-render added/removed an intermediate wrapper), re-find the control by
+  // its stable identifiers. Tries [name="..."] first (most reliable), then
+  // walks every input/select/textarea/combobox in the form and matches by
+  // visible label text. Returns [] if no match found.
+  const cssEsc = (s: string): string => {
+    if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') return CSS.escape(s);
+    return s.replace(/([^\w-])/g, '\\$1');
+  };
+  function findByLabel(labelText: string): HTMLElement[] {
+    const want = labelText.trim().toLowerCase().replace(/\s*\*\s*$/, '');
+    if (!want) return [];
+    const labels = Array.from(document.querySelectorAll<HTMLLabelElement>('label'));
+    for (const lab of labels) {
+      const txt = (lab.textContent ?? '').trim().toLowerCase().replace(/\s*\*\s*$/, '');
+      if (txt !== want) continue;
+      const forId = lab.getAttribute('for');
+      if (forId) {
+        const el = document.getElementById(forId);
+        if (el) return [el];
+      }
+      const inner = lab.querySelector<HTMLElement>('input, select, textarea, [role="combobox"]');
+      if (inner) return [inner];
+    }
+    // aria-label match as last resort
+    const ariaMatch = Array.from(
+      document.querySelectorAll<HTMLElement>('input, select, textarea, [role="combobox"]'),
+    ).find((el) => (el.getAttribute('aria-label') ?? '').trim().toLowerCase() === want);
+    return ariaMatch ? [ariaMatch] : [];
+  }
+  function reFind(selector: string, hint?: { label?: string; name?: string }): HTMLElement[] {
+    if (hint?.name) {
+      const byName = Array.from(document.querySelectorAll<HTMLElement>(`[name="${cssEsc(hint.name)}"]`));
+      if (byName.length) return byName;
+    }
+    if (hint?.label) return findByLabel(hint.label);
+    return [];
+  }
+
   // Walk in DOM order when we have it; otherwise fall back to map order.
   const entriesIter: [string, typeof valueMap[string]][] = orderedSelectors
     ? orderedSelectors.map((s) => [s, valueMap[s]] as const).filter((p): p is [string, typeof valueMap[string]] => p[1] !== undefined)
@@ -197,7 +275,11 @@ export async function fillFields(
     const label = selector;
     if (entry.flagged === 'sensitive' || entry.value === '') { results.push({ selector, label, status: 'skipped', reason: entry.flagged ?? 'empty' }); continue; }
     try {
-      const nodes = Array.from(document.querySelectorAll(selector)) as HTMLElement[];
+      let nodes = Array.from(document.querySelectorAll(selector)) as HTMLElement[];
+      if (!nodes.length) {
+        // Stale selector — try the label/name fallback before giving up.
+        nodes = reFind(selector, selectorHints?.[selector]);
+      }
       if (!nodes.length) { results.push({ selector, label, status: 'failed', reason: 'not found' }); continue; }
       const first = nodes[0]! as HTMLInputElement;
       const type = (first.getAttribute('type') || first.tagName).toLowerCase();
